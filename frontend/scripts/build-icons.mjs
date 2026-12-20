@@ -14,12 +14,31 @@
 //             ext, files, lang, fn, fno, rootFn, rootFno
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 const dir = import.meta.dirname;
 const repo = path.resolve(dir, '..', '..');
-const vendor = path.join(repo, 'assets', 'icons-vendor');
+const assetsDir = path.join(repo, 'assets');
+const vendor = path.join(assetsDir, 'icons-vendor');
+const vendorArchive = path.join(assetsDir, 'icons-vendor.tar.gz');
 const outDir = path.join(dir, '..', 'src', 'icons', 'packs');
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+
+// 仓库里只跟踪 assets/icons-vendor.tar.gz（3248 个原始 SVG/PNG 打成单个压缩包），
+// 首次生成图标包时自动解压到 assets/icons-vendor/（已 gitignore，供开发/构建复用）。
+if (!fs.existsSync(vendor)) {
+  if (!fs.existsSync(vendorArchive)) {
+    console.error(`找不到 ${path.relative(repo, vendor)}，也没有 ${path.relative(repo, vendorArchive)}`);
+    process.exit(1);
+  }
+  console.log(`解压 ${path.relative(repo, vendorArchive)} → ${path.relative(repo, vendor)} …`);
+  // 用相对路径 + cwd，避免 Windows 上 GNU tar 把 `D:` 盘符当成远程主机
+  const res = spawnSync('tar', ['-xzf', path.join('assets', 'icons-vendor.tar.gz'), '-C', 'assets'], { cwd: repo, stdio: 'inherit' });
+  if (res.error || res.status !== 0) {
+    console.error(`解压失败：${res.error ? res.error.message : `tar 退出码 ${res.status}`}`);
+    process.exit(1);
+  }
+}
 
 const warnings = [];
 

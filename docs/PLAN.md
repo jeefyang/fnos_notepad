@@ -742,7 +742,7 @@ interface ThemeDefinition {
 
 #### 6.6.1 文件图标主题（对齐 VS Code File Icon Theme）
 
-- **五套内置 VS Code 热门图标主题**（均取自 VS Code 官方市场扩展的原始发布包，MIT 许可，解包后的主题 JSON 与图标文件存于仓库 `assets/icons-vendor/<id>/` 并附 LICENSE，不进入打包产物；随 `THIRD_PARTY_NOTICES` 列出）：
+- **五套内置 VS Code 热门图标主题**（均取自 VS Code 官方市场扩展的原始发布包，MIT 许可；主题 JSON 与图标文件打包存于仓库 `assets/icons-vendor.tar.gz` 并附 LICENSE，`node frontend/scripts/build-icons.mjs` 会在缺少目录时自动解压到 `assets/icons-vendor/<id>/`，该解压目录已 gitignore，不进入打包产物；随 `THIRD_PARTY_NOTICES` 列出）：
   | id | 名称 | 来源包 | 图标量（当前构建） | 特点 |
   |---|---|---|---|---|
   | `material`（默认） | Material Icon Theme 5.41.0 | `PKief.material-icon-theme` | 1201 个图标（基础 1147 + 亮色 54）、1393 扩展名、2158 文件名、4694 文件夹（开/合）、200 语言、264 条亮色覆盖 | 最经典的 VS Code 图标主题，覆盖极广，文件夹有专属图标（docker、docs、logs、media…）开/合两态 |
@@ -933,8 +933,8 @@ fnos_notepad/
 │  ├─ src/{main.tsx, app/, editor/, features/, themes/, api/, styles/}
 │  ├─ src/icons/iconLang.ts # 编辑器语言 id → VS Code languageId 候选映射
 │  ├─ src/icons/packs/     # 构建期生成的五套图标包 JSON（材质/映射表，懒加载）
-│  ├─ scripts/build-icons.mjs # 从 assets/icons-vendor/ 生成 src/icons/packs/*.json
-├─ assets/icons-vendor/    # 五套官方图标主题源数据（MIT，含 LICENSE，不进入打包）
+│  ├─ scripts/build-icons.mjs # 从 assets/icons-vendor/ 生成 src/icons/packs/*.json（目录缺失时自动解压 assets/icons-vendor.tar.gz）
+├─ assets/icons-vendor.tar.gz # 五套官方图标主题源数据压缩包（MIT，含 LICENSE，不进入打包；解压目录 assets/icons-vendor/ 已 gitignore）
 │  ├─ public/
 │  └─ package.json, vite.config.ts
 ├─ backend/                # Rust crate `fnpad-backend`
