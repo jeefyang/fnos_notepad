@@ -13,8 +13,10 @@ dist/
 # 打包时拷贝进去的后端二进制
 packaging/fnpad/app/server/fnpad-backend
 
-# 图标包原始素材：仓库只保存 assets/icons-vendor.tar.gz，运行 build-icons.mjs 时自动解压到此处
-assets/icons-vendor/
+# 图标包原始素材：每个图标库的原始文件打包为 assets/icons-vendor/<id>.tar.gz（纳入 git），
+# 解压出的 <id>/ 目录忽略，运行 build-icons.mjs 时按需自动解压
+assets/icons-vendor/*
+!assets/icons-vendor/*.tar.gz
 
 # 编辑器与系统
 .DS_Store

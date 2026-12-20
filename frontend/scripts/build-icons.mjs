@@ -20,20 +20,23 @@ const dir = import.meta.dirname;
 const repo = path.resolve(dir, '..', '..');
 const assetsDir = path.join(repo, 'assets');
 const vendor = path.join(assetsDir, 'icons-vendor');
-const vendorArchive = path.join(assetsDir, 'icons-vendor.tar.gz');
 const outDir = path.join(dir, '..', 'src', 'icons', 'packs');
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 
-// 仓库里只跟踪 assets/icons-vendor.tar.gz（3248 个原始 SVG/PNG 打成单个压缩包），
-// 首次生成图标包时自动解压到 assets/icons-vendor/（已 gitignore，供开发/构建复用）。
-if (!fs.existsSync(vendor)) {
-  if (!fs.existsSync(vendorArchive)) {
-    console.error(`找不到 ${path.relative(repo, vendor)}，也没有 ${path.relative(repo, vendorArchive)}`);
+// 仓库里每个图标库的原始素材各打成一个压缩包 assets/icons-vendor/<id>.tar.gz，
+// 解压目录 assets/icons-vendor/<id>/ 已 gitignore；生成图标包时按需解压缺失的库。
+function ensureVendor(id) {
+  const packDir = path.join(vendor, id);
+  if (fs.existsSync(packDir)) return;
+  const archive = path.join('assets', 'icons-vendor', `${id}.tar.gz`);
+  if (!fs.existsSync(path.join(repo, archive))) {
+    console.error(`找不到 ${path.relative(repo, packDir)}，也没有 ${archive}`);
     process.exit(1);
   }
-  console.log(`解压 ${path.relative(repo, vendorArchive)} → ${path.relative(repo, vendor)} …`);
+  fs.mkdirSync(vendor, { recursive: true });
+  console.log(`解压 ${archive} → assets/icons-vendor/${id} …`);
   // 用相对路径 + cwd，避免 Windows 上 GNU tar 把 `D:` 盘符当成远程主机
-  const res = spawnSync('tar', ['-xzf', path.join('assets', 'icons-vendor.tar.gz'), '-C', 'assets'], { cwd: repo, stdio: 'inherit' });
+  const res = spawnSync('tar', ['-xzf', archive, '-C', path.join('assets', 'icons-vendor')], { cwd: repo, stdio: 'inherit' });
   if (res.error || res.status !== 0) {
     console.error(`解压失败：${res.error ? res.error.message : `tar 退出码 ${res.status}`}`);
     process.exit(1);
@@ -425,6 +428,7 @@ for (const f of fs.readdirSync(outDir)) if (/\.json$/.test(f)) fs.rmSync(path.jo
 const counts = {};
 const previews = {};
 for (const spec of specs) {
+  ensureVendor(spec.id);
   const { pack, baseCount, lightCount, preview } = buildPack(spec);
   const json = JSON.stringify(pack);
   fs.writeFileSync(path.join(outDir, `${spec.id}.json`), json);

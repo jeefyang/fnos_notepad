@@ -742,7 +742,7 @@ interface ThemeDefinition {
 
 #### 6.6.1 文件图标主题（对齐 VS Code File Icon Theme）
 
-- **五套内置 VS Code 热门图标主题**（均取自 VS Code 官方市场扩展的原始发布包，MIT 许可；主题 JSON 与图标文件打包存于仓库 `assets/icons-vendor.tar.gz` 并附 LICENSE，`node frontend/scripts/build-icons.mjs` 会在缺少目录时自动解压到 `assets/icons-vendor/<id>/`，该解压目录已 gitignore，不进入打包产物；随 `THIRD_PARTY_NOTICES` 列出）：
+- **五套内置 VS Code 热门图标主题**（均取自 VS Code 官方市场扩展的原始发布包，MIT 许可；每个图标库的主题 JSON 与图标文件各自打包存于仓库 `assets/icons-vendor/<id>.tar.gz` 并附 LICENSE，`node frontend/scripts/build-icons.mjs` 会在某库目录缺失时自动解压对应的 `assets/icons-vendor/<id>.tar.gz` 到 `assets/icons-vendor/<id>/`，解压目录已 gitignore，不进入打包产物；随 `THIRD_PARTY_NOTICES` 列出）：
   | id | 名称 | 来源包 | 图标量（当前构建） | 特点 |
   |---|---|---|---|---|
   | `material`（默认） | Material Icon Theme 5.41.0 | `PKief.material-icon-theme` | 1201 个图标（基础 1147 + 亮色 54）、1393 扩展名、2158 文件名、4694 文件夹（开/合）、200 语言、264 条亮色覆盖 | 最经典的 VS Code 图标主题，覆盖极广，文件夹有专属图标（docker、docs、logs、media…）开/合两态 |
@@ -760,7 +760,7 @@ interface ThemeDefinition {
 - **生效范围**：资源管理器文件树（文件与文件夹开/合、根目录胶囊）、顶部标签页、最近文件列表、全局搜索结果文件组头、快速打开结果、空状态最近文件、另存为对话框目录列表、回收站列表、历史版本与 Diff 标题前的文件图标。图片查看器内的内容不受影响。
 - **资源加载与体积**：各图标包是构建期生成的独立 JSON 资源（共约 7MB 原始数据，压缩进后端二进制），由动态 `import()` 按需加载，首屏只加载当前图标包并缓存；切换图标包时加载对应包并重渲染全部已显示图标，无需刷新页面；切换亮/暗主题也即时重算亮色变体。
 - **设置入口**：活动栏「文件图标库」独立面板（与「颜色主题」面板并列，逐包显示 4 个代表性图标预览、图标数量与来源，当前项高亮）即时切换；设置 → 外观 → 「文件图标主题」胶囊单选（Material / VSCode Icons / Catppuccin / Great Icons / Symbol / 无）与快速设置面板同样提供；命令面板「首选项: 文件图标主题」可快速切换并即时预览；设置值存 `settings.json` 的 `fileIconTheme`（默认 `material`，取值 `material | vscode | catppuccin | great | symbols | none`）；NAS 侧持久化，重启后恢复；切换不影响已打开文件、主题配色与字体设置。
-- **可扩展 / 不收录说明**：以后可加入更多 VS Code 图标主题包（在 `assets/icons-vendor/` 放入解包后的扩展目录 + `build-icons.mjs` 配置一行 + `ICON_PACK_IDS`/`ICON_PACK_META` 登记），并在设置中列出；不收录 Bearded Icons（GPLv3 许可）、Flow Icons（仅付费 demo）、Seti / File Icons（依赖字体 woff2 + fontCharacter，与当前内联 SVG 架构不符）；导入 VS Code 图标主题包（`.vsix`/zip）列为后续可选（§11）。
+- **可扩展 / 不收录说明**：以后可加入更多 VS Code 图标主题包（把解包后的扩展目录打包为 `assets/icons-vendor/<id>.tar.gz`（或直接放解压目录）+ `build-icons.mjs` 配置一行 + `ICON_PACK_IDS`/`ICON_PACK_META` 登记），并在设置中列出；不收录 Bearded Icons（GPLv3 许可）、Flow Icons（仅付费 demo）、Seti / File Icons（依赖字体 woff2 + fontCharacter，与当前内联 SVG 架构不符）；导入 VS Code 图标主题包（`.vsix`/zip）列为后续可选（§11）。
 
 ### 6.7 会话恢复与最近文件
 
@@ -933,8 +933,8 @@ fnos_notepad/
 │  ├─ src/{main.tsx, app/, editor/, features/, themes/, api/, styles/}
 │  ├─ src/icons/iconLang.ts # 编辑器语言 id → VS Code languageId 候选映射
 │  ├─ src/icons/packs/     # 构建期生成的五套图标包 JSON（材质/映射表，懒加载）
-│  ├─ scripts/build-icons.mjs # 从 assets/icons-vendor/ 生成 src/icons/packs/*.json（目录缺失时自动解压 assets/icons-vendor.tar.gz）
-├─ assets/icons-vendor.tar.gz # 五套官方图标主题源数据压缩包（MIT，含 LICENSE，不进入打包；解压目录 assets/icons-vendor/ 已 gitignore）
+│  ├─ scripts/build-icons.mjs # 从 assets/icons-vendor/ 生成 src/icons/packs/*.json（缺少某库时自动解压 assets/icons-vendor/<id>.tar.gz）
+├─ assets/icons-vendor/<id>.tar.gz # 五套官方图标主题源数据，每个图标库一个压缩包（MIT，含 LICENSE，不进入打包；解压目录 assets/icons-vendor/<id>/ 已 gitignore）
 │  ├─ public/
 │  └─ package.json, vite.config.ts
 ├─ backend/                # Rust crate `fnpad-backend`
