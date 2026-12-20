@@ -1,0 +1,144 @@
+#!/bin/bash
+# 肥牛文本（fnpad）生命周期脚本：start / stop / status
+
+APP_DIR="${TRIM_APPDEST:-$(cd "$(dirname "$0")/.." && pwd)}"
+VAR_DIR="${TRIM_PKGVAR:-$APP_DIR/var}"
+mkdir -p "$VAR_DIR" 2>/dev/null
+
+SOCKET_PATH="${SOCKET_PATH:-$APP_DIR/app.sock}"
+GATEWAY_PREFIX="/app/fnpad"
+BIN="$APP_DIR/server/fnpad-backend"
+PID_FILE="$VAR_DIR/fnpad.pid"
+LOG_FILE="$VAR_DIR/app.log"
+LIFECYCLE_LOG="$VAR_DIR/lifecycle.log"
+STDERR_LOG="$VAR_DIR/stderr.log"
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LIFECYCLE_LOG" 2>/dev/null
+}
+
+fail() {
+    log_msg "ERROR: $1"
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        {
+            echo "肥牛文本启动失败: $1"
+            echo "--- lifecycle.log ---"
+            tail -n 20 "$LIFECYCLE_LOG" 2>/dev/null
+            echo "--- app.log ---"
+            tail -n 30 "$LOG_FILE" 2>/dev/null
+            echo "--- stderr.log ---"
+            tail -n 30 "$STDERR_LOG" 2>/dev/null
+        } >> "$TRIM_TEMP_LOGFILE" 2>/dev/null
+    fi
+}
+
+check_process() {
+    local pid="$1"
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+health_ok() {
+    if command -v curl >/dev/null 2>&1 && [ -S "$SOCKET_PATH" ]; then
+        curl -fsS --max-time 1 --unix-socket "$SOCKET_PATH" "http://localhost${GATEWAY_PREFIX}/api/health" >/dev/null 2>&1
+        return $?
+    fi
+    [ -S "$SOCKET_PATH" ]
+}
+
+running_pid() {
+    if [ -f "$PID_FILE" ]; then
+        local pid
+        pid="$(head -n 1 "$PID_FILE" 2>/dev/null | tr -d '[:space:]')"
+        if check_process "$pid"; then
+            echo "$pid"
+            return 0
+        fi
+        rm -f "$PID_FILE"
+    fi
+    return 1
+}
+
+start_app() {
+    if pid="$(running_pid)"; then
+        log_msg "start: already running (pid $pid)"
+        return 0
+    fi
+    if [ -f "$BIN" ] && [ ! -x "$BIN" ]; then
+        chmod +x "$BIN" 2>/dev/null
+    fi
+    if [ ! -f "$BIN" ]; then
+        fail "找不到后端程序 $BIN"
+        return 1
+    fi
+    log_msg "start: launching $BIN (version ${TRIM_APPVER:-unknown})"
+    (
+        export TRIM_APPDEST="$APP_DIR"
+        export TRIM_PKGVAR="$VAR_DIR"
+        export SOCKET_PATH GATEWAY_PREFIX
+        export FNPAD_LOG_FILE="$LOG_FILE"
+        cd "$APP_DIR" || exit 1
+        exec "$BIN"
+    ) >> "$STDERR_LOG" 2>&1 &
+    local pid=$!
+    echo "$pid" > "$PID_FILE"
+
+    local count=0
+    while [ "$count" -lt 30 ]; do
+        if health_ok; then
+            log_msg "start: ready after $((count * 500))ms (pid $pid)"
+            return 0
+        fi
+        if ! check_process "$pid"; then
+            break
+        fi
+        sleep 0.5
+        count=$((count + 1))
+    done
+    fail "后端在 15 秒内未就绪 (pid $pid)"
+    kill -TERM "$pid" 2>/dev/null || true
+    sleep 0.5
+    kill -KILL "$pid" 2>/dev/null || true
+    rm -f "$PID_FILE" "$SOCKET_PATH"
+    return 1
+}
+
+stop_app() {
+    local pid
+    if ! pid="$(running_pid)"; then
+        rm -f "$PID_FILE" "$SOCKET_PATH"
+        return 0
+    fi
+    log_msg "stop: sending TERM to $pid"
+    kill -TERM "$pid" 2>/dev/null || true
+    local count=0
+    while check_process "$pid" && [ "$count" -lt 10 ]; do
+        sleep 0.5
+        count=$((count + 1))
+    done
+    if check_process "$pid"; then
+        log_msg "stop: sending KILL to $pid"
+        kill -KILL "$pid" 2>/dev/null || true
+    fi
+    rm -f "$PID_FILE" "$SOCKET_PATH"
+    log_msg "stop: done"
+    return 0
+}
+
+case "$1" in
+start)
+    start_app
+    ;;
+stop)
+    stop_app
+    ;;
+status)
+    if running_pid >/dev/null && health_ok; then
+        exit 0
+    fi
+    exit 3
+    ;;
+*)
+    echo "Usage: $0 {start|stop|status}" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+    ;;
+esac

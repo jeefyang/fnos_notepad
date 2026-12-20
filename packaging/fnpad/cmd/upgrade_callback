@@ -1,0 +1,4 @@
+#!/bin/bash
+
+# fnpad lifecycle hook: upgrade_callback
+exit 0

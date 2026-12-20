@@ -1,0 +1,47 @@
+{
+    ".url": {
+        "fnpad.main": {
+            "title": "肥牛文本",
+            "icon": "images/icon_{0}.png",
+            "type": "iframe",
+            "protocol": "",
+            "gatewayPrefix": "/app/fnpad",
+            "gatewaySocket": "app.sock",
+            "url": "/app/fnpad",
+            "allUsers": true,
+            "feature": {
+                "app": {
+                    "navigationStyle": "default",
+                    "desktopMode": true
+                }
+            }
+        },
+        "fnpad.open": {
+            "title": "用肥牛文本打开",
+            "icon": "images/icon_{0}.png",
+            "type": "iframe",
+            "protocol": "",
+            "gatewayPrefix": "/app/fnpad",
+            "gatewaySocket": "app.sock",
+            "url": "/app/fnpad",
+            "allUsers": true,
+            "noDisplay": true,
+            "fileTypes": [
+                "txt", "text", "md", "markdown", "json", "jsonc", "json5",
+                "yaml", "yml", "toml", "xml", "csv", "tsv", "log", "conf", "ini",
+                "env", "properties", "cfg", "sql", "html", "htm", "css", "scss",
+                "less", "js", "mjs", "cjs", "ts", "tsx", "jsx", "vue", "py",
+                "rb", "php", "java", "kt", "go", "rs", "c", "h", "cpp", "hpp",
+                "cs", "swift", "sh", "bash", "zsh", "bat", "ps1", "lua", "r",
+                "dart", "dockerfile", "makefile", "gitignore", "pem", "crt",
+                "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico"
+            ],
+            "feature": {
+                "app": {
+                    "navigationStyle": "default",
+                    "desktopMode": true
+                }
+            }
+        }
+    }
+}

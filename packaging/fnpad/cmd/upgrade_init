@@ -1,0 +1,4 @@
+#!/bin/bash
+
+# fnpad lifecycle hook: upgrade_init
+exit 0

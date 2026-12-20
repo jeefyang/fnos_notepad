@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>肥牛文本 · 应用图标候选</title>
+<link rel="icon" href="app-icon.svg">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: #14161a; color: #d7dae0; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 56px; }
+  h1 { font-size: 22px; margin: 0 0 6px; font-weight: 650; letter-spacing: .5px; }
+  h1 small { font-size: 13px; color: #8b909a; font-weight: 400; margin-left: 8px; }
+  .sub { color: #8b909a; font-size: 13px; margin: 0 0 22px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: #1b1e24; border: 1px solid #2a2f3a; border-radius: 14px; padding: 18px; display: flex; gap: 18px; align-items: center; }
+  .card.selected { border-color: #ffb347; box-shadow: 0 0 0 1px #ffb347, 0 10px 30px rgba(242,132,28,.22); }
+  .badge { display: inline-block; margin-left: 7px; padding: 2px 7px; border-radius: 999px; background: #ffb347; color: #2a1a05; font-size: 11px; font-weight: 700; letter-spacing: .5px; vertical-align: 2px; }
+  .big { width: 128px; height: 128px; flex: none; border-radius: 28px; overflow: hidden; box-shadow: 0 10px 26px rgba(0,0,0,.45); }
+  .big img { width: 100%; height: 100%; display: block; }
+  .meta { min-width: 0; flex: 1; }
+  .num { font-size: 11px; letter-spacing: 1.5px; color: #ff7a5c; font-weight: 700; }
+  .name { font-size: 19px; font-weight: 650; color: #fff; margin: 2px 0 4px; }
+  .tag { font-size: 12.5px; color: #9aa0ab; line-height: 1.6; }
+  .sizes { display: flex; align-items: flex-end; gap: 14px; margin-top: 14px; }
+  .sizes .s { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 10px; color: #6f7680; }
+  .sizes img { display: block; border-radius: 22%; }
+  .desktop { margin-top: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 820px) { .desktop { grid-template-columns: 1fr; } }
+  .dock { border-radius: 14px; padding: 18px; border: 1px solid #2a2f3a; }
+  .dock.dark { background: linear-gradient(160deg, #1d2433, #10141f); }
+  .dock.light { background: linear-gradient(160deg, #e9eef6, #cfd8e6); border-color: #c3ccda; }
+  .dock h3 { font-size: 12px; margin: 0 0 12px; color: #8b909a; font-weight: 500; }
+  .dock.light h3 { color: #5a6473; }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; }
+  .app { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: #c9ced8; width: 64px; }
+  .dock.light .app { color: #2c3442; }
+  .app img { width: 52px; height: 52px; border-radius: 13px; box-shadow: 0 6px 14px rgba(0,0,0,.35); }
+  .app span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 64px; }
+  .note { margin-top: 24px; font-size: 12px; color: #7a808b; line-height: 1.7; }
+  .note code { background: #22262e; padding: 1px 6px; border-radius: 5px; color: #c9ced8; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>肥牛文本 <small>应用图标候选 · 8 款 · 已选定 04 折角纸与牛角</small></h1>
+  <p class="sub">192×192 圆角方形（fnOS 卡片 / 应用中心 / 手机桌面 / 标签页 favicon 通用的单一图形）。已选定 <strong>04 · 折角纸与牛角</strong>（琥珀黄底、折角文档 + 牛角 + 光标）；其余 7 款保留作备选。</p>
+  <div class="grid">
+    
+    <div class="card">
+      <div class="big"><img src="app-icons/icon-01-roll.svg" alt="红汤卷"></div>
+      <div class="meta">
+        <div class="num">01</div>
+        <div class="name">红汤卷</div>
+        <div class="tag">明亮珊瑚红 · 奶油牛卷螺旋 + 热气，最像“肥牛”本身</div>
+        <div class="tag" style="color:#6f7680;margin-top:4px">对应文件：<code>app-icons/icon-01-roll.svg</code></div>
+        <div class="sizes">
+          <div class="s"><img src="app-icons/icon-01-roll.svg" width="64" height="64" alt=""><span>64</span></div>
+          <div class="s"><img src="app-icons/icon-01-roll.svg" width="40" height="40" alt=""><span>40</span></div>
+          <div class="s"><img src="app-icons/icon-01-roll.svg" width="24" height="24" alt=""><span>24</span></div>
+          <div class="s"><img src="app-icons/icon-01-roll.svg" width="16" height="16" alt=""><span>16</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="big"><img src="app-icons/icon-02-bowl.svg" alt="汤碗与笔"></div>
+      <div class="meta">
+        <div class="num">02</div>
+        <div class="name">汤碗与笔</div>
+        <div class="tag">暖橙 · 汤碗里斜插一支铅笔，肥牛汤 + 写文本</div>
+        <div class="tag" style="color:#6f7680;margin-top:4px">对应文件：<code>app-icons/icon-02-bowl.svg</code></div>
+        <div class="sizes">
+          <div class="s"><img src="app-icons/icon-02-bowl.svg" width="64" height="64" alt=""><span>64</span></div>
+          <div class="s"><img src="app-icons/icon-02-bowl.svg" width="40" height="40" alt=""><span>40</span></div>
+          <div class="s"><img src="app-icons/icon-02-bowl.svg" width="24" height="24" alt=""><span>24</span></div>
+          <div class="s"><img src="app-icons/icon-02-bowl.svg" width="16" height="16" alt=""><span>16</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="big"><img src="app-icons/icon-03-horns.svg" alt="牛角括号"></div>
+      <div class="meta">
+        <div class="num">03</div>
+        <div class="name">牛角括号</div>
+        <div class="tag">深夜蓝 · 珊瑚色 { } 像一对牛角，中间是文本光标</div>
+        <div class="tag" style="color:#6f7680;margin-top:4px">对应文件：<code>app-icons/icon-03-horns.svg</code></div>
+        <div class="sizes">
+          <div class="s"><img src="app-icons/icon-03-horns.svg" width="64" height="64" alt=""><span>64</span></div>
+          <div class="s"><img src="app-icons/icon-03-horns.svg" width="40" height="40" alt=""><span>40</span></div>
+          <div class="s"><img src="app-icons/icon-03-horns.svg" width="24" height="24" alt=""><span>24</span></div>
+          <div class="s"><img src="app-icons/icon-03-horns.svg" width="16" height="16" alt=""><span>16</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="card selected">
+      <div class="big"><img src="app-icons/icon-04-page.svg" alt="折角纸与牛角"></div>
+      <div class="meta">
+        <div class="num">04<span class="badge">已选定</span></div>
+        <div class="name">折角纸与牛角</div>
+        <div class="tag">琥珀黄 · 折角文档上方探出一对牛角，正文末尾是文本光标 <strong>（已选定）</strong></div>
+        <div class="tag" style="color:#6f7680;margin-top:4px">对应文件：<code>app-icons/icon-04-page.svg</code></div>
+        <div class="sizes">
+          <div class="s"><img src="app-icons/icon-04-page.svg" width="64" height="64" alt=""><span>64</span></div>
+          <div class="s"><img src="app-icons/icon-04-page.svg" width="40" height="40" alt=""><span>40</span></div>
+          <div class="s"><img src="app-icons/icon-04-page.svg" width="24" height="24" alt=""><span>24</span></div>
+          <div class="s"><img src="app-icons/icon-04-page.svg" width="16" height="16" alt=""><span>16</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="big"><img src="app-icons/icon-05-niu.svg" alt="牛字铅笔"></div>
+      <div class="meta">
+        <div class="num">05</div>
+        <div class="name">牛字铅笔</div>
+        <div class="tag">珊瑚红 · 笔画组成“牛”字，竖笔就是铅笔与光标</div>
+        <div class="tag" style="color:#6f7680;margin-top:4px">对应文件：<code>app-icons/icon-05-niu.svg</code></div>
+        <div class="sizes">
+          <div class="s"><img src="app-icons/icon-05-niu.svg" width="64" height="64" alt=""><span>64</span></div>
+          <div class="s"><img src="app-icons/icon-05-niu.svg" width="40" height="40" alt=""><span>40</span></div>
+          <div class="s"><img src="app-icons/icon-05-niu.svg" width="24" height="24" alt=""><span>24</span></div>
+          <div class="s"><img src="app-icons/icon-05-niu.svg" width="16" height="16" alt=""><span>16</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="big"><img src="app-icons/icon-06-seal.svg" alt="红章文档"></div>
+      <div class="meta">
+        <div class="num">06</div>
+        <div class="name">红章文档</div>
+        <div class="tag">奶油底 · 文档右下角盖一枚“牛”字红章，像手稿与印记</div>
+        <div class="tag" style="color:#6f7680;margin-top:4px">对应文件：<code>app-icons/icon-06-seal.svg</code></div>
+        <div class="sizes">
+          <div class="s"><img src="app-icons/icon-06-seal.svg" width="64" height="64" alt=""><span>64</span></div>
+          <div class="s"><img src="app-icons/icon-06-seal.svg" width="40" height="40" alt=""><span>40</span></div>
+          <div class="s"><img src="app-icons/icon-06-seal.svg" width="24" height="24" alt=""><span>24</span></div>
+          <div class="s"><img src="app-icons/icon-06-seal.svg" width="16" height="16" alt=""><span>16</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="big"><img src="app-icons/icon-07-chew.svg" alt="肥牛吃纸"></div>
+      <div class="meta">
+        <div class="num">07</div>
+        <div class="name">肥牛吃纸</div>
+        <div class="tag">珊瑚红 · 圆滚滚的奶油肥牛脑袋正嚼着一张带字的纸（灵感来自你的提议）</div>
+        <div class="tag" style="color:#6f7680;margin-top:4px">对应文件：<code>app-icons/icon-07-chew.svg</code></div>
+        <div class="sizes">
+          <div class="s"><img src="app-icons/icon-07-chew.svg" width="64" height="64" alt=""><span>64</span></div>
+          <div class="s"><img src="app-icons/icon-07-chew.svg" width="40" height="40" alt=""><span>40</span></div>
+          <div class="s"><img src="app-icons/icon-07-chew.svg" width="24" height="24" alt=""><span>24</span></div>
+          <div class="s"><img src="app-icons/icon-07-chew.svg" width="16" height="16" alt=""><span>16</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="big"><img src="app-icons/icon-08-codecow.svg" alt="代码肥牛"></div>
+      <div class="meta">
+        <div class="num">08</div>
+        <div class="name">代码肥牛</div>
+        <div class="tag">深夜蓝 · 牛头轮廓里填满彩色代码片段 </> { } fn(x) # 肥牛（灵感来自你的提议）</div>
+        <div class="tag" style="color:#6f7680;margin-top:4px">对应文件：<code>app-icons/icon-08-codecow.svg</code></div>
+        <div class="sizes">
+          <div class="s"><img src="app-icons/icon-08-codecow.svg" width="64" height="64" alt=""><span>64</span></div>
+          <div class="s"><img src="app-icons/icon-08-codecow.svg" width="40" height="40" alt=""><span>40</span></div>
+          <div class="s"><img src="app-icons/icon-08-codecow.svg" width="24" height="24" alt=""><span>24</span></div>
+          <div class="s"><img src="app-icons/icon-08-codecow.svg" width="16" height="16" alt=""><span>16</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="desktop">
+    <div class="dock dark"><h3>深色飞牛桌面（52px 卡片）</h3><div class="row">
+      <div class="app"><img src="app-icons/icon-01-roll.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-02-bowl.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-03-horns.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-04-page.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-05-niu.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-06-seal.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-07-chew.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-08-codecow.svg" alt=""><span>肥牛文本</span></div>
+    </div></div>
+    <div class="dock light"><h3>浅色飞牛桌面（52px 卡片）</h3><div class="row">
+      <div class="app"><img src="app-icons/icon-01-roll.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-02-bowl.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-03-horns.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-04-page.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-05-niu.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-06-seal.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-07-chew.svg" alt=""><span>肥牛文本</span></div><div class="app"><img src="app-icons/icon-08-codecow.svg" alt=""><span>肥牛文本</span></div>
+    </div></div>
+  </div>
+  <p class="note">SVG 源文件位于 <code>ui-preview/app-icons/</code>，已选定版本同时输出为 <code>ui-preview/app-icon.svg</code>（预览页品牌角标与 favicon 已使用）。M0 打包时由构建脚本导出 <code>ICON.PNG</code>、<code>ICON_256.PNG</code>、<code>icon_64.png</code> 等多尺寸 PNG 并写入 <code>packaging/fnpad/</code> 与 <code>app/ui/images/</code>。</p>
+</div>
+</body>
+</html>

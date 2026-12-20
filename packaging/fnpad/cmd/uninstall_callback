@@ -1,0 +1,4 @@
+#!/bin/bash
+
+# fnpad lifecycle hook: uninstall_callback
+exit 0

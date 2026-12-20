@@ -1,0 +1,4 @@
+#!/bin/bash
+
+# fnpad lifecycle hook: install_init
+exit 0

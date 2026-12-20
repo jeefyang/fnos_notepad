@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>肥牛文本 · UI 方案预览</title>
+<link rel="icon" href="app-icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-theme="one-dark">
+  <div class="page">
+    <header class="page-head">
+      <div class="brand">
+        <img class="brand-mark brand-mark-icon" src="app-icon.svg" alt="肥牛文本图标">
+        <div>
+          <h1>肥牛文本 <span>UI 方案预览</span></h1>
+          <p>飞牛 fnOS 个人文本编辑器 · 选定融合方案（A 骨架 + B 胶囊标签 + D 大屏预览）· 含 4 套对比稿与移动端</p>
+        </div>
+      </div>
+      <div class="theme-row" id="themeRow"></div>
+    </header>
+
+    <nav class="view-tabs" id="viewTabs">
+      <button data-view="f" class="on">★ 选定融合方案</button>
+      <button data-view="a">A · 经典 IDE</button>
+      <button data-view="b">B · 极简聚焦</button>
+      <button data-view="c">C · 浏览器顶栏</button>
+      <button data-view="d">D · 卡片分屏</button>
+      <button data-view="m">M · 移动端</button>
+    </nav>
+
+    <section class="stage">
+      <div class="stage-inner" id="stageInner">
+        <div class="pane on" data-pane="f" id="paneF"></div>
+        <div class="pane" data-pane="a" id="paneA"></div>
+        <div class="pane" data-pane="b" id="paneB"></div>
+        <div class="pane" data-pane="c" id="paneC"></div>
+        <div class="pane" data-pane="d" id="paneD"></div>
+        <div class="pane" data-pane="m" id="paneM"></div>
+      </div>
+    </section>
+
+    <section class="notes" id="notes"></section>
+  </div>
+
+  <script type="text/plain" id="sample-md">
+# 肥牛文本 使用说明
+
+> 快、低内存的肥牛文本编辑器 — 单二进制后端，常驻内存约 8 MB。
+
+## 核心特性
+
+- **极速** — 点击卡片到可编辑 < 500ms
+- **低内存** — 后端常驻 6–12 MB，无运行时依赖
+- **格式全** — 100+ 语言按需加载，Markdown 实时预览
+- **主题多** — 40 套内置配色，支持导入 VS Code 主题
+
+## 快速开始
+
+在飞牛桌面点击卡片即可打开，也可以右键文件选择 **用肥牛文本打开**。
+
+```bash
+# 查看后端内存占用
+ps -o rss,cmd -p $(cat /var/apps/fnpad/var/fnpad.pid)
+```
+
+## 快捷键
+
+| 快捷键 | 功能 |
+|---|---|
+| Ctrl+S | 保存 |
+| Ctrl+P | 快速打开 |
+| Ctrl+B | 切换侧栏 |
+  </script>
+  <script src="icons-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

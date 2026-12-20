@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+
+  <defs>
+    <linearGradient id="bg-02" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF8A4C"/><stop offset="1" stop-color="#E03E22"/></linearGradient>
+    <filter id="sh-02" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000" flood-opacity=".28"/></filter>
+    <clipPath id="clip-02"><rect x="6" y="6" width="180" height="180" rx="40"/></clipPath>
+    <linearGradient id="soup-02" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD9A8"/><stop offset="1" stop-color="#F2A35C"/></linearGradient>
+  </defs>
+  <rect x="6" y="6" width="180" height="180" rx="40" fill="url(#bg-02)"/>
+  <rect x="7" y="7" width="178" height="178" rx="39" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="1.5"/>
+  <ellipse cx="96" cy="156" rx="64" ry="12" fill="#000" opacity=".16"/>
+  <g filter="url(#sh-02)">
+    <path d="M34 102h124c0 34-24 56-62 56s-62-22-62-56z" fill="#33130E"/>
+    <path d="M44 108c8 22 26 36 52 36s44-14 52-36" fill="none" stroke="#FFE3CC" stroke-opacity=".22" stroke-width="6" stroke-linecap="round"/>
+    <ellipse cx="96" cy="102" rx="62" ry="15" fill="#FFE3CC"/>
+    <ellipse cx="96" cy="103" rx="52" ry="10.5" fill="url(#soup-02)"/>
+    <ellipse cx="78" cy="101" rx="12" ry="3" fill="#fff" opacity=".35"/>
+  </g>
+  <g transform="rotate(32 122 70)" filter="url(#sh-02)">
+    <rect x="112" y="18" width="20" height="78" rx="6" fill="#FFE9D2"/>
+    <rect x="112" y="18" width="20" height="13" rx="6" fill="#FFB199"/>
+    <rect x="112" y="86" width="20" height="14" fill="#FFD9A8"/>
+    <path d="M112 100h20l-10 20z" fill="#FFC857"/>
+    <path d="M119 112h6l-3 8z" fill="#33130E"/>
+  </g>
+  <g fill="none" stroke="#FFE9D2" stroke-width="7" stroke-linecap="round" opacity=".85">
+    <path d="M62 58c-6-7 6-11 0-19"/>
+    <path d="M84 50c-6-7 6-11 0-19"/>
+  </g>
+</svg>

@@ -1,0 +1,21 @@
+# 依赖与构建产物
+node_modules/
+frontend/dist/
+backend/target/
+target/
+dist/
+*.fpk
+
+# 本机工具与临时文件
+.tools/
+*.log
+
+# 打包时拷贝进去的后端二进制
+packaging/fnpad/app/server/fnpad-backend
+
+# 编辑器与系统
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
