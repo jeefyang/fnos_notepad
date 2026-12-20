@@ -314,6 +314,9 @@ export function Explorer({ app }: { app: AppApi }) {
         { label: '复制路径', onClick: () => void app.copyPath(row.path, 'full') },
         { label: '复制相对路径', onClick: () => void app.copyPath(row.path, 'relative') },
       );
+      if (paths.length === 2 && paths.every((p) => { const r = rows.find((x) => x.path === p); return r && !r.isDir; })) {
+        items.push({ label: '比较所选文件', onClick: () => void app.compareFiles(paths[0], paths[1]) });
+      }
       const d = S.docs.get(row.path);
       if (d) items.push({ label: '与磁盘已保存版本对比', disabled: !d.loadedOnce || d.binary || d.image, onClick: () => void app.compareWithDiskForDoc(d) });
       items.push({ label: '历史版本…', onClick: () => app.openHistory(row.path) }, { label: '文件信息', onClick: () => app.showFileInfo(row.path) }, { separator: true });

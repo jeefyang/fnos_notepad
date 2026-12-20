@@ -1439,3 +1439,12 @@ checkport             = false
 - **经过**：期间参考 `fnos_easyZip`（其 `server/scripts/build-fpk.ps1` 生成 `<div><strong>…</strong><br/>• 条目<br/>…</div>`）把 `updateManifestDesc()` 改成同款写法并打出 0.0.11。
 - **撤回（用户要求）**：确认是刷新问题后，恢复 0.0.10 的 `updateManifestDesc()`（`<p>简介</p><h3>版本历史</h3><p><b>vX.Y.Z</b>（日期）</p><ul><li>…</li></ul>…`）、删除 `dist/fnpad-0.0.11.fpk` 与 CHANGELOG 的 0.0.11 条目，版本号回到 **0.0.10**。
 - **验证**：`node scripts/build.mjs --version 0.0.10 --note ...`（原 3 条）重建 `dist/fnpad-0.0.10.fpk`（6723.2 KB）；解包校验 `manifest` 为 `version = 0.0.10`、`desc` 与源文件一致（单行 3785 字符、10 个 `<p><b>v` 版本段落、无 `"""`/`;`/`#`/反引号），`ui/config` 与仓库一致（66 项）；各版本文件均为 0.0.10；dev 后端健康检查 `"version":"0.0.10"`。0.0.11 改动已全部撤回。
+
+### 12.16 任意两文件 Diff 对比与剪贴板对比（v0.0.11，2026-12-20）
+
+- **功能**：
+  - 资源管理器 Ctrl/Shift 多选恰好两个文件后右键 → 「比较所选文件」，以只读双栏/内联 Diff 视图查看两个文件差异（复用 `createDiffView` 与 `DiffDialog`）；二进制/图片文件提示不支持，内容完全相同提示无差异，单文件 > 8MB 需确认。
+  - 命令面板新增「与剪贴板内容对比」（`file.compareClipboard`）：读取系统剪贴板文本与当前编辑器内容做只读 Diff，完全相同提示无差异，无打开文件/只读分页/二进制文件给出提示。
+- **顺带修复**：`frontend/src/editor/diff.ts` 的 `computeStats` 之前对 `presentableDiff` 的字符级区间重复计数（`linesA===0 && linesB>0` 加了两次，且按字符级区间算整行差），导致统计偏大（如 1 行修改 + 1 行新增显示 `+6 −0`）；现改为把每个区间覆盖行号（按行去重）收集，行首纯插入不算相邻行修改，正确显示 `+2 −1`。
+- **实现位置**：`frontend/src/state.ts` 新增 `compareFiles(pathA, pathB)` / `compareWithClipboard()` 并导出到 `AppApi`，`runCommand` 增加 `file.compareClipboard`；`frontend/src/keys.ts` 登记命令；`frontend/src/components/Explorer.tsx` 文件右键菜单在选中 2 个文件时显示「比较所选文件」。
+- **验证**：`npx tsc --noEmit` 通过；浏览器实测：多选 `a.txt`/`b.txt` 右键比较出现只读 Diff 窗口，标题 `a.txt ↔ b.txt`、两侧文件名、统计 `+2 −1`，无「写回编辑器」按钮；相同内容两文件提示「两个文件内容完全一致，没有差异」且不弹窗；`a.txt`+`bin.dat` 提示二进制/图片文件不支持；命令面板搜索「剪贴板」出现「与剪贴板内容对比」，执行后标题 `剪贴板 ↔ a.txt`、统计 `+1 −1`，剪贴板内容相同时提示一致；「与磁盘已保存版本对比」命令行为不变；控制台无错误。真机行为由用户手动测试。

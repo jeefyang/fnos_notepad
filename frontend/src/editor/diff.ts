@@ -74,24 +74,29 @@ export async function createDiffView(host: HTMLElement, opts: {
 
   const computeStats = () => {
     try {
-      let added = 0, removed = 0;
       const a = leftView ? leftView.state.doc : EditorState.create({ doc: leftText }).doc;
       const b = rightView ? rightView.state.doc : EditorState.create({ doc: rightText }).doc;
       const chunks = merge.presentableDiff(a.toString(), b.toString(), { timeout: 800 });
+      const aLines = new Set<number>();
+      const bLines = new Set<number>();
+      // presentableDiff 给的是字符级区间：把每个区间覆盖到的行号去重收集；
+      // 纯插入且位置正好在行首视为整行新增/删除，不把相邻行算作修改。
+      const collect = (doc: any, from: number, to: number, into: Set<number>) => {
+        if (from === to) {
+          const p = Math.min(from, doc.length);
+          const ln = doc.lineAt(p);
+          if (ln.from !== p) into.add(ln.number);
+          return;
+        }
+        const start = doc.lineAt(Math.min(from, doc.length)).number;
+        const end = doc.lineAt(Math.max(0, Math.min(to - 1, doc.length))).number;
+        for (let n = start; n <= end; n++) into.add(n);
+      };
       for (const c of chunks) {
-        if (c.toB > c.fromB) added += b.lineAt(Math.min(c.toB, b.length)).number - b.lineAt(Math.min(c.fromB, b.length)).number + 1;
-        if (c.toA > c.fromA) removed += a.lineAt(Math.min(c.toA, a.length)).number - a.lineAt(Math.min(c.fromA, a.length)).number + 1;
+        collect(a, Math.min(c.fromA, a.length), Math.min(c.toA, a.length), aLines);
+        collect(b, Math.min(c.fromB, b.length), Math.min(c.toB, b.length), bLines);
       }
-      // more accurate line-count using chunk ranges
-      added = 0; removed = 0;
-      for (const c of chunks) {
-        const linesA = countLines(a.sliceString(Math.min(c.fromA, a.length), Math.min(c.toA, a.length)));
-        const linesB = countLines(b.sliceString(Math.min(c.fromB, b.length), Math.min(c.toB, b.length)));
-        if (linesB > linesA) added += linesB - linesA; else if (linesA > linesB) removed += linesA - linesB;
-        if (linesA === 0 && linesB > 0) added += linesB;
-        if (linesB === 0 && linesA > 0) removed += linesA;
-      }
-      opts.onStats?.({ added, removed });
+      opts.onStats?.({ added: bLines.size, removed: aLines.size });
     } catch { /* ignore */ }
   };
 
@@ -165,10 +170,5 @@ export async function createDiffView(host: HTMLElement, opts: {
     isModified: () => (rightView ? rightView.state.doc.toString() !== opts.right.text : false),
     markClean: () => { opts.right.text = rightView ? rightView.state.doc.toString() : rightText; },
   };
-}
-
-function countLines(s: string): number {
-  if (!s) return 0;
-  return s.split('\n').length;
 }
 

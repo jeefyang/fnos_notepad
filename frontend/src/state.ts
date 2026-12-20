@@ -3149,6 +3149,43 @@ export function useApp() {
     } catch (e) { notify(`读取失败：${errorMessage(e)}`, 'error'); }
   };
 
+  const compareFiles = async (pathA: string, pathB: string) => {
+    try {
+      const [ra, rb] = await Promise.all([apiClient.read(pathA), apiClient.read(pathB)]);
+      if (ra.binary || ra.image || rb.binary || rb.image) {
+        const bad = ra.binary || ra.image ? basename(pathA) : basename(pathB);
+        notify(`二进制/图片文件不支持文本对比：${bad}`, 'warn', { timeout: 2200 });
+        return;
+      }
+      const maxSize = Math.max(ra.size ?? 0, rb.size ?? 0);
+      if (maxSize > 8 * 1024 * 1024 && !confirmLargeDiff(maxSize)) return;
+      const left = ra.text ?? ''; const right = rb.text ?? '';
+      if (left === right) { notify('两个文件内容完全一致，没有差异', 'info', { timeout: 2000 }); return; }
+      openDiffModal({
+        title: `${basename(pathA)} ↔ ${basename(pathB)}`, leftTitle: basename(pathA), rightTitle: basename(pathB),
+        left, right, readOnly: true,
+      });
+    } catch (e) { notify(`读取文件失败：${errorMessage(e)}`, 'error'); }
+  };
+
+  const compareWithClipboard = async () => {
+    const d = activeDoc();
+    const ce = activeController();
+    const c = ce && !ce.ctrl.destroyed ? ce.ctrl : null;
+    if (!d && !c) { notify('没有打开的文件', 'info', { timeout: 1500 }); return; }
+    if (d && (d.binary || d.image || d.largeMode === 'giant')) { notify('当前文件不支持文本对比', 'warn', { timeout: 1800 }); return; }
+    let clip = '';
+    try { clip = await navigator.clipboard.readText(); }
+    catch { notify('无法读取剪贴板（浏览器拒绝访问）', 'error'); return; }
+    if (clip.length > 8 * 1024 * 1024 && !confirmLargeDiff(clip.length)) return;
+    const cur = c ? c.getText() : (d?.text ?? '');
+    if (clip === cur) { notify('剪贴板内容与当前内容一致，没有差异', 'info', { timeout: 2000 }); return; }
+    openDiffModal({
+      title: `剪贴板 ↔ ${d?.name || '当前内容'}`, leftTitle: '剪贴板', rightTitle: `当前编辑器内容${d && (d.dirty || d.untitled) ? '（未保存）' : ''}`,
+      left: clip, right: cur, readOnly: true,
+    });
+  };
+
   /* ======================= diff tab / modal ======================= */
 
   /* ======================= format / minify ======================= */
@@ -3571,6 +3608,7 @@ export function useApp() {
         })();
         break;
       case 'file.compareDisk': void compareWithDisk(); break;
+      case 'file.compareClipboard': void compareWithClipboard(); break;
       case 'file.history': if (d?.path) openHistory(d.path); else notify('未保存的文件没有历史版本', 'info', { timeout: 1600 }); break;
       case 'file.info': if (d?.path) showFileInfo(d.path); else if (d) notify(`${d.name} · ${fmtBytes(d.text.length)}（未保存）`, 'info'); break;
       case 'file.download': if (d?.path) downloadPath(d.path); break;
@@ -3724,7 +3762,7 @@ export function useApp() {
     // files
     openDoc, newUntitled, closeTab, closeTabs, closeOtherTabs, closeTabsToRight, closeAllTabs, restoreClosedTab, activateTab, cycleTab, pinTab,
     splitEditor, closeGroup, closeOtherGroups, mergeAllGroups, presetLayout, moveTab, moveTabToNewGroup, focusGroup, focusGroupByIndex,
-    saveDoc, saveAll, openSaveAsForDoc, reloadTabFromDisk, reloadTabFromDiskAny, compareWithDisk, compareWithDiskForDoc, openDiffModal, confirmLargeDiff, restoreVersionToEditor,
+    saveDoc, saveAll, openSaveAsForDoc, reloadTabFromDisk, reloadTabFromDiskAny, compareWithDisk, compareWithDiskForDoc, compareFiles, compareWithClipboard, openDiffModal, confirmLargeDiff, restoreVersionToEditor,
     setEncodingForTab, setBomForTab, setEolForTab, setIndentForTab, setLanguageForTab, toggleWordWrapForTab, togglePreviewPane, openHistory, openModalRef: openModal,
     // explorer
     refreshDir, refreshTree, toggleDir, openFolderAsRoot, locateInTree, createEntry, submitInlineEdit, cancelInlineEdit, renameEntry, deleteEntries, copyEntries, pasteInto, moveEntriesTo,

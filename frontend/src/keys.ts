@@ -19,6 +19,7 @@ export const COMMANDS: CommandDef[] = [
   { id: 'file.open', title: '打开文件…（快速打开）', category: '文件', keys: [`${mod()}+P`] },
   { id: 'file.revert', title: '还原文件', category: '文件' },
   { id: 'file.compareDisk', title: '与磁盘已保存版本对比', category: '文件' },
+  { id: 'file.compareClipboard', title: '与剪贴板内容对比', category: '文件', aliases: ['clipboard', 'diff'] },
   { id: 'file.history', title: '打开历史版本…', category: '文件' },
   { id: 'file.info', title: '文件信息', category: '文件' },
   { id: 'file.download', title: '下载当前文件', category: '文件' },
