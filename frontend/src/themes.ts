@@ -602,8 +602,19 @@ export function applyThemeVars(theme: ThemeDefinition): void {
   v('--indent-guide-active', theme.type === 'dark' ? 'rgba(255,255,255,.22)' : 'rgba(0,0,0,.25)');
   v('--search-match', theme.selectionMatch);
   v('--search-match-selected', theme.selectionMatchSelected);
+  const ansi = theme.type === 'dark'
+    ? ['#5c6370', '#e06c75', '#98c379', '#e5c07b', '#61afef', '#c678dd', '#56b6c2', '#dcdfe4',
+       '#7f8694', '#ff7b86', '#b5e890', '#ffd68a', '#82c8ff', '#e2a4ff', '#7fe3ef', '#ffffff']
+    : ['#383a42', '#e45649', '#50a14f', '#c18401', '#4078f2', '#a626a4', '#0184bc', '#696c77',
+       '#9aa0aa', '#e45649', '#50a14f', '#986801', '#4078f2', '#a626a4', '#0184bc', '#202227'];
+  ansi.forEach((col, i) => {
+    const n = i < 8 ? ansi0(i) : `bright-${ansi0(i - 8)}`;
+    v(`--ansi-${n}`, col);
+  });
   v('--bg-rgb', theme.type === 'dark' ? '20,22,26' : '235,238,242');
 }
+
+const ansi0 = (i: number) => ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'][i];
 
 export function defaultThemeFor(type: 'dark' | 'light'): ThemeDefinition {
   return THEME_BY_ID.get(type === 'dark' ? 'one-dark' : 'one-light')!;

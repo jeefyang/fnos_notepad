@@ -19,6 +19,7 @@ import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import type { ThemeDefinition } from '../themes';
 import { commentTokensFor, type LangInfo } from './languages';
 import { stickyHighlightStyle, stickyScrollPlugin } from './sticky';
+import { logEnhancements, logFilterEnhancements } from './log';
 import type { Settings } from '../types';
 
 /* ---------- highlight style builder from theme ---------- */
@@ -229,41 +230,6 @@ const unicodePlugin = ViewPlugin.fromClass(class {
 
 const unicodeTheme = EditorView.baseTheme({
   '.cm-invisible-char': { backgroundColor: 'rgba(255,80,80,.22)', borderRadius: '2px', outline: '1px dashed rgba(255,80,80,.55)' },
-});
-
-/* ---------- log level decorator ---------- */
-
-const logPlugin = ViewPlugin.fromClass(class {
-  decorations: DecorationSet;
-  constructor(view: EditorView) { this.decorations = this.build(view); }
-  update(u: ViewUpdate) {
-    if (u.docChanged || u.viewportChanged) this.decorations = this.build(u.view);
-  }
-  build(view: EditorView): DecorationSet {
-    const builder = new RangeSetBuilder<Decoration>();
-    const re = /(^|[\s\[])(ERROR|FATAL|CRITICAL|Error|Exception|Traceback|WARN|WARNING|Warn|INFO|Info|DEBUG|Debug|TRACE|Trace)(?=[\s:\])]|$)/g;
-    for (const { from, to } of view.visibleRanges) {
-      const text = view.state.doc.sliceString(from, to);
-      let m: RegExpExecArray | null;
-      re.lastIndex = 0;
-      while ((m = re.exec(text)) !== null) {
-        const word = m[2];
-        const start = from + m.index + m[1].length;
-        const cls = /^(ERROR|FATAL|CRITICAL|Error|Exception|Traceback)/.test(word) ? 'cm-log-error'
-          : /^(WARN|WARNING|Warn)/.test(word) ? 'cm-log-warn'
-            : /^(INFO|Info)/.test(word) ? 'cm-log-info' : 'cm-log-debug';
-        builder.add(start, start + word.length, Decoration.mark({ class: cls }));
-      }
-    }
-    return builder.finish();
-  }
-}, { decorations: (v) => v.decorations });
-
-const logTheme = EditorView.baseTheme({
-  '.cm-log-error': { color: '#f2707a', fontWeight: '600' },
-  '.cm-log-warn': { color: '#e5b567', fontWeight: '600' },
-  '.cm-log-info': { color: '#6cc4c4' },
-  '.cm-log-debug': { color: 'var(--muted)' },
 });
 
 /* ---------- search highlight state ---------- */
@@ -546,10 +512,10 @@ export function buildUnicodeCompartment(enabled: boolean): Extension {
   return enabled ? [unicodePlugin, unicodeTheme] : [];
 }
 
-export function buildLanguageCompartment(support: LanguageSupport | null, isLog: boolean, large: boolean): Extension {
+export function buildLanguageCompartment(support: LanguageSupport | null, logEnhance: boolean): Extension {
   const parts: Extension[] = [];
   if (support) parts.push(support);
-  if (isLog && !large) parts.push(logPlugin, logTheme);
+  if (logEnhance) parts.push(...logEnhancements());
   return parts;
 }
 
@@ -596,13 +562,14 @@ export function buildEditorExtensions(p: {
     history(),
     drawSelection(),
     dropCursor(),
-    highlightSpecialChars(),
+    highlightSpecialChars({ specialChars: /[\u0000-\u0008\u000a-\u001a\u001c-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028\u2029\u202d\u202e\u2066\u2067\u2069\ufeff\ufff9-\ufffc]/gu }),
     highlightActiveLine(),
     highlightActiveLineGutter(),
     indentOnInput(),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap]),
     searchHighlightField,
     searchHighlightPlugin,
+    ...logFilterEnhancements(),
     comps.theme.of(buildThemeCompartment(p.theme, settings.fontSize, settings.lineHeight, settings.fontFamily)),
     comps.attrs.of(buildEditorAttrs(settings)),
     comps.mouse.of(buildMouseCompartment(settings.multiCursorModifier)),
@@ -618,7 +585,7 @@ export function buildEditorExtensions(p: {
     })),
     comps.whitespace.of(buildWhitespaceCompartment(settings.showWhitespace && !large)),
     comps.unicode.of(buildUnicodeCompartment(settings.unicodeHighlight && !large)),
-    comps.language.of(buildLanguageCompartment(p.support, p.isLog, large)),
+    comps.language.of(buildLanguageCompartment(p.support, p.isLog)),
     comps.comment.of(buildCommentCompartment(p.lang, p.commentLine || p.commentBlock ? { line: p.commentLine, block: p.commentBlock ? { open: p.commentBlock[0], close: p.commentBlock[1] } : undefined } : undefined)),
     comps.features.of(buildFeaturesExtension(settings, large)),
   ];

@@ -109,6 +109,7 @@ export function useApp() {
   const diffHosts = useRef(new Map<string, { cleanup: () => void }>()).current;
   const externalCheckBusy = useRef(false);
   const onWarnedExternal = useRef(new Set<string>()).current;
+  const tailAppending = useRef(new Set<string>()).current;
   const giantSeq = useRef(new Map<string, number>()).current;
 
   if (!stateRef.current) {
@@ -843,6 +844,7 @@ export function useApp() {
   };
 
   const handleDocChanged = (d: DocModel, c: EditorController) => {
+    if (tailAppending.has(d.key)) return;
     const text = c.getText();
     d.text = text;
     const wasDirty = d.dirty;
@@ -3031,7 +3033,12 @@ export function useApp() {
           const sc = ce.ctrl.view.scrollDOM;
           const nearBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
           const len = ce.ctrl.view.state.doc.length;
-          ce.ctrl.view.dispatch({ changes: { from: len, insert: add } });
+          tailAppending.add(key);
+          try {
+            ce.ctrl.view.dispatch({ changes: { from: len, insert: add } });
+          } finally {
+            tailAppending.delete(key);
+          }
           ce.ctrl.markSaved();
           if (nearBottom) { sc.scrollTop = sc.scrollHeight; }
         }
@@ -3132,6 +3139,32 @@ export function useApp() {
     // not in any group: just reload doc
     await loadDocContent(d, { force: true });
     force();
+  };
+
+  const replaceDocText = (d: DocModel | undefined, text: string): boolean => {
+    if (!d) return false;
+    if (d.readonly) { notify('当前文件为只读，无法修改', 'warn', { timeout: 1800 }); return false; }
+    if (d.binary || d.image || d.largeMode === 'giant') return false;
+    const ce = controllers.get(d.key);
+    const ctrl = ce && !ce.ctrl.destroyed ? ce.ctrl : null;
+    if (!ctrl) {
+      if (d.text === text) return true;
+      d.text = text;
+      d.dirty = text !== d.savedText;
+      S.saveState = d.dirty ? 'unsaved' : 'saved';
+      scheduleSessionSave();
+      force();
+      return true;
+    }
+    const old = ctrl.getText();
+    if (old === text) return true;
+    let start = 0;
+    const min = Math.min(old.length, text.length);
+    while (start < min && old.charCodeAt(start) === text.charCodeAt(start)) start++;
+    let oldEnd = old.length, newEnd = text.length;
+    while (oldEnd > start && newEnd > start && old.charCodeAt(oldEnd - 1) === text.charCodeAt(newEnd - 1)) { oldEnd--; newEnd--; }
+    ctrl.view.dispatch({ changes: { from: start, to: oldEnd, insert: text.slice(start, newEnd) }, userEvent: 'input' });
+    return true;
   };
 
   const compareWithDiskForDoc = async (d: DocModel) => {
@@ -3762,7 +3795,7 @@ export function useApp() {
     // files
     openDoc, newUntitled, closeTab, closeTabs, closeOtherTabs, closeTabsToRight, closeAllTabs, restoreClosedTab, activateTab, cycleTab, pinTab,
     splitEditor, closeGroup, closeOtherGroups, mergeAllGroups, presetLayout, moveTab, moveTabToNewGroup, focusGroup, focusGroupByIndex,
-    saveDoc, saveAll, openSaveAsForDoc, reloadTabFromDisk, reloadTabFromDiskAny, compareWithDisk, compareWithDiskForDoc, compareFiles, compareWithClipboard, openDiffModal, confirmLargeDiff, restoreVersionToEditor,
+    saveDoc, saveAll, openSaveAsForDoc, reloadTabFromDisk, reloadTabFromDiskAny, replaceDocText, compareWithDisk, compareWithDiskForDoc, compareFiles, compareWithClipboard, openDiffModal, confirmLargeDiff, restoreVersionToEditor,
     setEncodingForTab, setBomForTab, setEolForTab, setIndentForTab, setLanguageForTab, toggleWordWrapForTab, togglePreviewPane, openHistory, openModalRef: openModal,
     // explorer
     refreshDir, refreshTree, toggleDir, openFolderAsRoot, locateInTree, createEntry, submitInlineEdit, cancelInlineEdit, renameEntry, deleteEntries, copyEntries, pasteInto, moveEntriesTo,

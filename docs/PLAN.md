@@ -1448,3 +1448,27 @@ checkport             = false
 - **顺带修复**：`frontend/src/editor/diff.ts` 的 `computeStats` 之前对 `presentableDiff` 的字符级区间重复计数（`linesA===0 && linesB>0` 加了两次，且按字符级区间算整行差），导致统计偏大（如 1 行修改 + 1 行新增显示 `+6 −0`）；现改为把每个区间覆盖行号（按行去重）收集，行首纯插入不算相邻行修改，正确显示 `+2 −1`。
 - **实现位置**：`frontend/src/state.ts` 新增 `compareFiles(pathA, pathB)` / `compareWithClipboard()` 并导出到 `AppApi`，`runCommand` 增加 `file.compareClipboard`；`frontend/src/keys.ts` 登记命令；`frontend/src/components/Explorer.tsx` 文件右键菜单在选中 2 个文件时显示「比较所选文件」。
 - **验证**：`npx tsc --noEmit` 通过；浏览器实测：多选 `a.txt`/`b.txt` 右键比较出现只读 Diff 窗口，标题 `a.txt ↔ b.txt`、两侧文件名、统计 `+2 −1`，无「写回编辑器」按钮；相同内容两文件提示「两个文件内容完全一致，没有差异」且不弹窗；`a.txt`+`bin.dat` 提示二进制/图片文件不支持；命令面板搜索「剪贴板」出现「与剪贴板内容对比」，执行后标题 `剪贴板 ↔ a.txt`、统计 `+1 −1`，剪贴板内容相同时提示一致；「与磁盘已保存版本对比」命令行为不变；控制台无错误。真机行为由用户手动测试。
+
+### 12.17 日志查看增强（v0.0.12，2026-12-21）
+
+- **功能**：
+  - 日志文件 ANSI 渲染：`frontend/src/editor/log.ts` 新增 `ansiPlugin`，在可视区解析 SGR 颜色/粗体/斜体/下划线/反色与 256 色/真彩色，彩色显示文本并用零宽替换隐藏原始转义序列（不再显示 `␛[32m` 之类原始码）；同时把全局 `highlightSpecialChars` 的默认字符集去掉 ESC，避免转义符被特殊字符插件重新显示。
+  - 日志级别高亮增强：新增 `logLevelPlugin`，按行识别 ERROR/FATAL/CRITICAL/SEVERE/EXCEPTION/TRACEBACK/ERR、WARN/WARNING、INFO/NOTICE、DEBUG/TRACE/VERBOSE（大小写不敏感，先剥离 ANSI 序列再按原始偏移标注），ERROR/警告行整行淡色底纹 + 左侧色条，级别词着色。
+  - 日志过滤工具栏：`frontend/src/components/LogToolbar.tsx` 显示在日志编辑器上方（`.log-bar`）——关键词实时过滤（110ms 防抖，大小写不敏感，Enter/Shift+Enter 或按钮在匹配行间循环跳转并滚动居中）、级别按钮（全部/错误/警告/信息/调试）、匹配行数与当前位置、清除过滤；过滤时匹配行高亮关键词（`.cm-log-hit`）+ 当前行强调（`.cm-log-current`），非匹配行淡化（`.cm-log-dim`）；过滤状态存 `DocModel.logFilter`（不写会话），`frontend/src/editor/log.ts` 的 `logFilterField`/`logFilterPlugin` 与 `controller.ts` 的 `setLogFilter`/`getLogFilter`/`stepLogFilter` 负责实际装饰；单次过滤最多扫描前 8 MB 并提示。
+  - 范围：日志增强（ANSI/级别/过滤）对 normal/large/huge 日志文件开启（仅只读分页 giant 模式关闭）；过滤状态字段常驻但无过滤时不做装饰。
+  - 日志跟随修复：`state.ts` 的 `tickTail` 追加内容时加 `tailAppending` 标记，`handleDocChanged` 跳过跟随追加触发的编辑流程，避免追加一次后 `stopTailFollow` 把跟随停掉（现可持续跟随多次追加）；`GroupView.tsx` 的「停止跟随」按钮点击后调用 `force()` 立即刷新横幅与状态栏。
+- **实现位置**：新增 `frontend/src/editor/log.ts`、`frontend/src/components/LogToolbar.tsx`；修改 `frontend/src/editor/setup.ts`（`buildLanguageCompartment(support, logEnhance)`、全局加入过滤字段/插件、`highlightSpecialChars` 自定义字符集、引入 log 扩展）、`frontend/src/editor/controller.ts`（`logEnhanceEnabled()`、过滤方法与 makeState 重放过滤配置）、`frontend/src/model/doc.ts`（`LogLevelFilter` 与 `logFilter?`）、`frontend/src/themes.ts`（`--ansi-*` 明暗 16 色调色板）、`frontend/src/styles.css`（`.log-bar` 工具栏样式）、`frontend/src/components/GroupView.tsx`（日志工具栏与跟随横幅按钮）、`frontend/src/state.ts`（跟随追加标记）。
+- **验证**：`npx tsc --noEmit` 通过；浏览器实测 `sample.log`（含 SGR/256 色/ERROR/WARN/FATAL/DEBUG）：转义序列不再显示（`.cm-specialChar` 为 0），ANSI 着色生效，ERROR/FATAL 行 7 条 + WARN 行 1 条整行底纹；工具栏显示「共 66 行」，输入 `worker` 后「匹配 8 行 · 1/8」、非匹配行淡化、关键词高亮、当前行强调；点击警告级别「匹配 1 行 · 1/1」，点击错误级别「匹配 10 行 · 1/10」，连点下一处至 10/10 并滚动到第 56 行匹配（scrollTop 914）；清除后恢复「共 66 行」且无淡化/高亮；开启实时跟随（Ctrl+Alt+L）后向文件追加 3 次内容（含 ANSI/ERROR/WARN 行），每次跟随均生效且横幅持续显示（共 66→68→69→70 行），ANSI 正常渲染，日志过滤计数随追加实时更新（`worker` 匹配 8→9 行）；点击「停止跟随」横幅与状态栏立即消失；`other.log` 单行 ANSI 正常着色并显示工具栏；控制台无错误。真机行为由用户手动测试。
+
+### 12.18 CSV 表格编辑、Markdown 预览交互与首屏加载瘦身（v0.0.13，2026-12-21）
+
+- **CSV/TSV 表格内直接编辑**：
+  - `frontend/src/components/previews.tsx` 的 `CsvPreview` 改为可编辑（预览分栏内，`editable && onChange` 时生效）：双击单元格或表头弹出输入框（Enter/Tab 提交、Esc 取消、失焦提交），双击写回源码；行号点击仍跳到源码行；工具栏新增「添加行」「添加列」，每行末尾提供插入/删除行按钮，列头悬停提供删除列按钮（至少保留 1 列）；空文件、尾随换行、空白行、引号/逗号转义、CRLF/LF 均原样保留（PapaParse `skipEmptyLines:false` + 按原换行符 `unparse`，尾部换行单独标记，删除仅影响目标行列）。
+  - `frontend/src/state.ts` 新增 `replaceDocText(doc, text)`（导出到 `AppApi`）：通过控制器对比新旧文本公共前后缀，只派发最小范围替换事务（`userEvent:'input'`，进入撤销栈、触发标脏/草稿/自动保存/诊断等既有流程）；无控制器时降级更新 `DocModel`；只读/二进制/巨型分页文件拒绝写入。`GroupView.tsx` 将 `editable={!doc.readonly}` 与 `onEditText={(next) => app.replaceDocText(doc, next)}` 传给 CSV 与 Markdown 预览。
+- **Markdown 预览交互增强**：
+  - `frontend/src/markdown.ts`：任务列表插件改为可交互（`enabled:true`，只读预览时在渲染后补 `disabled`）；围栏代码与缩进代码块包裹 `.md-code-block` 并加「复制」按钮；新增 GitHub 提示块（`> [!NOTE/TIP/IMPORTANT/WARNING/CAUTION]`，渲染为带中文标题的 `blockquote.md-alert-*`）；新增脚注（`[^label]` 引用 + `[^label]: 定义`，定义行在渲染前提取并原位清空保持标题行号稳定，支持续行/多引用/返回链接；代码围栏内不解析）。
+  - `frontend/src/components/previews.tsx` 的 `MarkdownPreview`：点击任务列表 checkbox 按顺序定位源码任务行并切换 `[ ]`/`[x]`，通过 `onEditText` 写回源码并即时更新；点击代码块复制按钮复制代码文本（`navigator.clipboard.writeText`，失败回退 `execCommand('copy')`，按钮短暂显示「已复制」）；点击图片打开全屏灯箱（点击图片切换 1.5× 缩放、点击空白/Esc/关闭按钮退出）；提示块与脚注样式、复制按钮样式、灯箱样式加入 `styles.css`。
+- **首屏加载瘦身**：
+  - `frontend/src/components/Dialogs.tsx` 把 `SettingsModal` 与 `ThemeEditorModal` 改为动态 `import()` 懒加载（加载中显示占位弹窗）；`frontend/src/app.tsx` 把对话框宿主 `ModalHost`、命令面板 `Palette`、搜索面板 `SearchPanel` 以及最近文件/颜色主题/图标库/快速设置四个侧栏面板改为通用 `LazyComponent` 按需加载（首次挂载才加载对应 chunk；app 就绪 1.8s 后后台预热对话框 chunk），侧栏默认资源管理器、编辑区等保持同步加载。
+  - 构建结果（`npm run build`）：首屏主包 `index-*.js` 约 **858 KB → 783 KB**（gzip 约 269 KB → 256 KB）；拆分出 `Dialogs`（37 KB）、`SettingsModal`（34 KB）、`ThemeEditorModal`（6.4 KB）、`Palette`（7.8 KB）、`SearchPanel`（9.3 KB）、`SidePanels`（12.4 KB）等懒加载 chunk。
+- **验证**：`npx tsc --noEmit` 与 `npm run build` 通过；浏览器实测 `sample.csv`：编辑 apple 行 note 单元格为 `crunchy` 后表格与源码同步更新并显示「未保存」，Ctrl+Z 可撤销回原列结构；添加行/添加列（4 行 × 4 列）→ 删除末尾行 → 删除 name 列后表头/表格/源码（`note,qty,` 等）一致；宽屏双栏模式下源码编辑器实时同步；`sample.md`：3 个任务 checkbox 可点击（首项 `[ ]` → `[x]` 写回源码并标脏）、两个代码块复制按钮点击后捕获到正确代码且按钮显示「已复制」、图片点击打开灯箱且点击图片进入 `zoomed`、Esc 关闭、GitHub 备注/警告提示块与中文标题显示正常、两条脚注引用与底部脚注列表/返回箭头正确渲染；懒加载：颜色主题/最近文件/设置侧栏面板、完整设置弹窗、设置内「主题管理 → 新建自定义主题」弹窗、命令面板均能按需加载并打开；控制台无新增错误（仅有已删除测试目录的 404）。真机行为由用户手动测试。

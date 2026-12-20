@@ -11,6 +11,43 @@ export interface MarkdownOptions {
   math?: boolean;
   /** Render ```mermaid blocks as diagrams. Default true. */
   mermaid?: boolean;
+  /** Render task list checkboxes as disabled (read-only preview). */
+  readOnly?: boolean;
+}
+
+const ALERT_LABELS: Record<string, string> = { note: '备注', tip: '提示', important: '重要', warning: '警告', caution: '注意' };
+
+/** Pull `[^label]: definition` lines out of Markdown (outside fenced code); definition lines are blanked in place to keep line numbers stable. */
+function extractFootnotes(text: string): { body: string; defs: Record<string, string> } {
+  const lines = text.split('\n');
+  const out = lines.slice();
+  const defs: Record<string, string> = {};
+  let fence: string | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fm = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (fm) {
+      const marker = fm[1][0];
+      if (!fence) fence = marker;
+      else if (fence === marker && /^\s{0,3}(`{3,}|~{3,})\s*$/.test(line)) fence = null;
+      continue;
+    }
+    if (fence) continue;
+    const dm = /^\[\^([^\]\s]+)\]:[ \t]*(.*)$/.exec(line);
+    if (!dm) continue;
+    const label = dm[1];
+    let content = dm[2];
+    out[i] = '';
+    let j = i + 1;
+    while (j < lines.length && /^(?: {2,}|\t)/.test(lines[j])) {
+      content += '\n' + lines[j].replace(/^(?: {2,}|\t)/, '');
+      out[j] = '';
+      j++;
+    }
+    if (!(label in defs)) defs[label] = content;
+    i = j - 1;
+  }
+  return { body: out.join('\n'), defs };
 }
 
 export interface MermaidRenderOptions {
@@ -68,7 +105,39 @@ async function loadLibs(): Promise<MdLibs> {
           }
         },
       });
-      md.use(taskLists, { enabled: false, label: true });
+      md.use(taskLists, { enabled: true, label: true });
+      md.core.ruler.before('inline', 'github-alerts', (state: any) => {
+        const tokens = state.tokens;
+        for (let i = 0; i < tokens.length - 2; i++) {
+          if (tokens[i].type !== 'blockquote_open' || tokens[i + 1].type !== 'paragraph_open' || tokens[i + 2].type !== 'inline') continue;
+          const m = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i.exec(tokens[i + 2].content);
+          if (!m) continue;
+          const type = m[1].toLowerCase();
+          tokens[i].attrSet('class', `md-alert md-alert-${type}`);
+          tokens[i].attrSet('data-alert-title', ALERT_LABELS[type] || type);
+          tokens[i + 2].content = tokens[i + 2].content.slice(m[0].length);
+        }
+      });
+      md.inline.ruler.before('link', 'footnote_ref', (state: any, silent: boolean) => {
+        const start = state.pos;
+        const src = state.src;
+        if (src.charCodeAt(start) !== 0x5b || src[start + 1] !== '^') return false;
+        const close = src.indexOf(']', start + 2);
+        if (close < 0) return false;
+        const label = src.slice(start + 2, close);
+        if (!label || /[\s\[\]]/.test(label)) return false;
+        const defs = state.env?.fnDefs as Record<string, string> | undefined;
+        if (!defs || !(label in defs)) return false;
+        if (!silent) {
+          const orders: string[] = (state.env.fnOrder ||= []);
+          let idx = orders.indexOf(label);
+          if (idx < 0) { orders.push(label); idx = orders.length - 1; }
+          const tok = state.push('html_inline', '', 0);
+          tok.content = `<sup class="md-fn-ref" id="fnref-${escapeAttr(label)}"><a href="#fn-${escapeAttr(label)}">${idx + 1}</a></sup>`;
+        }
+        state.pos = close + 1;
+        return true;
+      });
       if (withMath) {
         md.use(katexPlugin, { katex, throwOnError: false, enableFencedBlocks: true });
       }
@@ -86,7 +155,13 @@ async function loadLibs(): Promise<MdLibs> {
           list.push({ id, code: token.content });
           return `<div class="mermaid-block" data-mermaid-id="${id}" data-mermaid-state="pending"><div class="mermaid-view"><div class="mermaid-loading"><span class="spinner sm"></span> 正在渲染 Mermaid 图表…</div></div><pre class="mermaid-src">${md.utils.escapeHtml(token.content)}</pre></div>\n`;
         }
-        return defaultFence(tokens, idx, options, env, self);
+        const rendered = defaultFence(tokens, idx, options, env, self);
+        return `<div class="md-code-block"><button type="button" class="md-copy-btn" data-md-copy="1" title="复制代码">复制</button>${rendered}</div>\n`;
+      };
+      const defaultCodeBlock = md.renderer.rules.code_block;
+      md.renderer.rules.code_block = (tokens: any[], idx: number, options: any, env: any, self: any) => {
+        const rendered = defaultCodeBlock ? defaultCodeBlock(tokens, idx, options, env, self) : self.renderToken(tokens, idx, options);
+        return `<div class="md-code-block"><button type="button" class="md-copy-btn" data-md-copy="1" title="复制代码">复制</button>${rendered}</div>\n`;
       };
       const defaultLinkOpen = md.renderer.rules.link_open || ((tokens: any[], idx: number, options: any, _env: any, self: any) => self.renderToken(tokens, idx, options));
       md.renderer.rules.link_open = (tokens: any[], idx: number, options: any, env: any, self: any) => {
@@ -125,7 +200,8 @@ export async function renderMarkdown(text: string, docPath: string | null, opts:
   const withMermaid = opts.mermaid !== false;
   const { md, purify } = withMath ? libs.math : libs.plain;
   const baseDir = docPath ? dirname(docPath) : '/';
-  const env: { outline: OutlineItem[]; mermaid: MermaidBlock[]; noMermaid?: boolean } = { outline: [], mermaid: [], noMermaid: !withMermaid };
+  const { body: mdText, defs: fnDefs } = extractFootnotes(text);
+  const env: { outline: OutlineItem[]; mermaid: MermaidBlock[]; noMermaid?: boolean; fnDefs: Record<string, string>; fnOrder: string[] } = { outline: [], mermaid: [], noMermaid: !withMermaid, fnDefs, fnOrder: [] };
   headingSeq = 0;
   mermaidSeq = 0;
   const defaultHeadingOpen = md.renderer.rules.heading_open || ((tokens: any[], idx: number, options: any, _env: any, self: any) => self.renderToken(tokens, idx, options));
@@ -152,7 +228,16 @@ export async function renderMarkdown(text: string, docPath: string | null, opts:
     if (defaultImage) return defaultImage(tokens, idx, options, env2, self);
     return self.renderToken(tokens, idx, options);
   };
-  let html = md.render(text, env);
+  let html = md.render(mdText, env);
+  if (env.fnOrder.length) {
+    const items = env.fnOrder.map((label) => {
+      const def = fnDefs[label] ?? '';
+      let rendered = '';
+      try { rendered = md.renderInline(def, { ...env, fnOrder: [...env.fnOrder] }); } catch { rendered = escapeAttr(def); }
+      return `<li id="fn-${escapeAttr(label)}">${rendered}<a class="md-fn-back" href="#fnref-${escapeAttr(label)}" title="返回引用">↩</a></li>`;
+    }).join('');
+    html += `<section class="md-footnotes"><div class="md-footnotes-title">脚注</div><ol>${items}</ol></section>`;
+  }
   // sanitize (keep data-* attrs and target/rel; allow MathML produced by KaTeX)
   try {
     html = purify.sanitize(html, {
@@ -162,6 +247,9 @@ export async function renderMarkdown(text: string, docPath: string | null, opts:
       ALLOW_DATA_ATTR: true,
     });
   } catch { /* keep unsanitized if purify fails */ }
+  if (opts.readOnly) {
+    html = html.replace(/<input class="task-list-item-checkbox"/g, '<input class="task-list-item-checkbox" disabled');
+  }
   // map heading outline line numbers from source by matching heading text in order
   const lines = text.split('\n');
   let from = 0;

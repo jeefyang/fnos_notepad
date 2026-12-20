@@ -52,7 +52,23 @@ export function makeScrollSync(): ScrollSyncBus {
   };
 }
 
-export function MarkdownPreview({ doc, initialText, scrollSync, onOutlineJumpRef, showOutline, onToggleOutline, theme, math, mermaid }: {
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* fall through to execCommand */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+    document.body.appendChild(ta);
+    ta.focus(); ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch { return false; }
+}
+
+export function MarkdownPreview({ doc, initialText, scrollSync, onOutlineJumpRef, showOutline, onToggleOutline, theme, math, mermaid, editable = true, onEditText }: {
   doc: DocModel;
   initialText: string;
   scrollSync?: ScrollSyncBus;
@@ -62,20 +78,51 @@ export function MarkdownPreview({ doc, initialText, scrollSync, onOutlineJumpRef
   theme: ThemeDefinition;
   math?: boolean;
   mermaid?: boolean;
+  editable?: boolean;
+  onEditText?: (next: string) => boolean;
 }) {
   const [text, setText] = useState(initialText);
   const [html, setHtml] = useState('');
   const [outline, setOutline] = useState<OutlineItem[]>([]);
   const [stats, setStats] = useState(() => textStats(initialText));
   const [mermaidBlocks, setMermaidBlocks] = useState<MermaidBlock[]>([]);
+  const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
+  const [lightboxZoom, setLightboxZoom] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const mdBodyRef = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const seq = useRef(0);
   const mermaidSeq = useRef(0);
   const mermaidHadBlocks = useRef(false);
+  const textRef = useRef(text);
+  textRef.current = text;
   const [outlineOpen, setOutlineOpen] = useState(!!showOutline);
   useEffect(() => { setOutlineOpen(!!showOutline); }, [showOutline]);
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setLightbox(null); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [lightbox]);
+
+  const toggleTask = (idx: number) => {
+    if (!onEditText) return;
+    const lines = textRef.current.split('\n');
+    const re = /^(\s*(?:[-+*]|\d+[.)])\s+\[)([ xX])(\])(?=\s)/;
+    let seen = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (!re.test(lines[i])) continue;
+      seen++;
+      if (seen !== idx) continue;
+      lines[i] = lines[i].replace(re, (_m, a: string, mark: string, b: string) => `${a}${mark === ' ' ? 'x' : ' '}${b}`);
+      const next = lines.join('\n');
+      if (onEditText(next)) setText(next);
+      return;
+    }
+  };
 
   useEffect(() => {
     const h = (e: Event) => setText((e as CustomEvent<string>).detail);
@@ -90,7 +137,7 @@ export function MarkdownPreview({ doc, initialText, scrollSync, onOutlineJumpRef
     const run = async () => {
       const my = ++seq.current;
       try {
-        const r = await renderMarkdown(text, doc.path, { math, mermaid });
+        const r = await renderMarkdown(text, doc.path, { math, mermaid, readOnly: !editable });
         if (my !== seq.current) return;
         setMermaidBlocks(r.mermaid);
         setHtml(r.html);
@@ -103,7 +150,7 @@ export function MarkdownPreview({ doc, initialText, scrollSync, onOutlineJumpRef
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => { void run(); }, 120);
     return () => { if (timer.current) window.clearTimeout(timer.current); };
-  }, [text, doc.path, math, mermaid]);
+  }, [text, doc.path, math, mermaid, editable]);
 
   // render mermaid diagrams after HTML is inserted (and re-render on theme change)
   useEffect(() => {
@@ -223,7 +270,40 @@ export function MarkdownPreview({ doc, initialText, scrollSync, onOutlineJumpRef
       </div>
       <div class="md-preview-scroll" ref={bodyRef}>
         <div class="md-body" ref={mdBodyRef} dangerouslySetInnerHTML={{ __html: html }} onClick={(e) => {
-          const a = (e.target as HTMLElement).closest('a');
+          const target = e.target as HTMLElement;
+          const copyBtn = target.closest('.md-copy-btn') as HTMLButtonElement | null;
+          if (copyBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const block = copyBtn.closest('.md-code-block');
+            const code = block?.querySelector('pre')?.textContent || '';
+            void copyTextToClipboard(code).then((ok) => {
+              if (!ok) { copyBtn.textContent = '复制失败'; return; }
+              copyBtn.textContent = '已复制';
+              copyBtn.classList.add('copied');
+              window.setTimeout(() => {
+                if (copyBtn.isConnected) { copyBtn.textContent = '复制'; copyBtn.classList.remove('copied'); }
+              }, 1400);
+            });
+            return;
+          }
+          const box = target.closest('input.task-list-item-checkbox') as HTMLInputElement | null;
+          if (box) {
+            e.preventDefault();
+            if (!editable || !onEditText) return;
+            const boxes = Array.from(mdBodyRef.current?.querySelectorAll<HTMLInputElement>('input.task-list-item-checkbox') || []);
+            const idx = boxes.indexOf(box);
+            if (idx >= 0) toggleTask(idx);
+            return;
+          }
+          const img = target.closest('img') as HTMLImageElement | null;
+          if (img) {
+            e.preventDefault();
+            setLightboxZoom(false);
+            setLightbox({ src: img.currentSrc || img.src, alt: img.alt || '' });
+            return;
+          }
+          const a = target.closest('a');
           if (a) {
             const href = a.getAttribute('href') || '';
             if (href.startsWith('#')) {
@@ -235,6 +315,15 @@ export function MarkdownPreview({ doc, initialText, scrollSync, onOutlineJumpRef
           }
         }} />
       </div>
+      {lightbox && (
+        <div class={`md-lightbox${lightboxZoom ? ' zoomed' : ''}`} role="dialog" aria-label="图片预览"
+          onClick={(e) => { if (e.target === e.currentTarget) setLightbox(null); }}>
+          <img class="md-lightbox-img" src={lightbox.src} alt={lightbox.alt}
+            onClick={(e) => { e.stopPropagation(); setLightboxZoom((z) => !z); }} />
+          <button type="button" class="md-lightbox-close" title="关闭 (Esc)" onClick={() => setLightbox(null)}><Icon name="close" size={18} /></button>
+          <div class="md-lightbox-cap">{lightbox.alt || '点击图片切换缩放 · 点击空白处或按 Esc 关闭'}</div>
+        </div>
+      )}
       {outlineOpen && (
         <div class="md-outline">
           <div class="md-outline-head"><span>大纲</span><button class="ibtn" onClick={() => setOutlineOpen(false)} title="关闭大纲"><Icon name="close" size={12} /></button></div>
@@ -255,54 +344,209 @@ export function MarkdownPreview({ doc, initialText, scrollSync, onOutlineJumpRef
   );
 }
 
-/** Spreadsheet-like read-only CSV/TSV viewer. */
-export function CsvPreview({ doc, text, onJumpLine }: { doc: DocModel; text: string; onJumpLine: (line: number) => void }) {
-  const [rows, setRows] = useState<string[][]>([]);
-  const [delimiter, setDelimiter] = useState(',');
-  const [err, setErr] = useState<string | null>(null);
+interface CsvData {
+  rows: string[][];
+  delimiter: string;
+  newline: string;
+  trailingNewline: boolean;
+  err: string | null;
+  loaded: boolean;
+}
+
+/** Spreadsheet-like CSV/TSV viewer with optional in-place editing. */
+export function CsvPreview({ doc, text, onJumpLine, editable, onChange }: {
+  doc: DocModel;
+  text: string;
+  onJumpLine: (line: number) => void;
+  editable?: boolean;
+  onChange?: (text: string) => boolean;
+}) {
+  const [data, setData] = useState<CsvData>({ rows: [], delimiter: ',', newline: '\n', trailingNewline: false, err: null, loaded: false });
   const [limit, setLimit] = useState(500);
+  const [editing, setEditing] = useState<{ r: number; c: number; value: string } | null>(null);
+  const editInputRef = useRef<HTMLInputElement>(null);
+  const cancelOnBlur = useRef(false);
+  const papaRef = useRef<any>(null);
+  const canEdit = !!editable && !!onChange;
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         const Papa = (await import('papaparse')).default as any;
-        const res = Papa.parse(text, { skipEmptyLines: 'greedy', preview: 5000, delimiter: doc.name.toLowerCase().endsWith('.tsv') || doc.name.toLowerCase().endsWith('.tab') ? '\t' : '' });
+        papaRef.current = Papa;
+        const isTsv = doc.name.toLowerCase().endsWith('.tsv') || doc.name.toLowerCase().endsWith('.tab');
+        const res = Papa.parse(text, { skipEmptyLines: false, preview: canEdit ? undefined : 5000, delimiter: isTsv ? '\t' : '' });
         if (cancelled) return;
-        setRows(res.data as string[][]);
-        setDelimiter(res.meta.delimiter || ',');
-        setErr(res.errors && res.errors.length ? String(res.errors[0].message) : null);
-      } catch (e) { if (!cancelled) setErr(errorMessage(e)); }
+        let rows = (res.data as string[][]).map((r) => (Array.isArray(r) ? r.slice() : []));
+        const newline = text.includes('\r\n') ? '\r\n' : '\n';
+        let trailingNewline = false;
+        if (rows.length && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === '' && /[\r\n]$/.test(text)) {
+          rows = rows.slice(0, -1);
+          trailingNewline = true;
+        }
+        if (!rows.length) rows = [['']];
+        setData({ rows, delimiter: res.meta.delimiter || (isTsv ? '\t' : ','), newline, trailingNewline, err: res.errors && res.errors.length ? String(res.errors[0].message) : null, loaded: true });
+        setEditing(null);
+      } catch (e) {
+        if (!cancelled) setData((d) => ({ ...d, loaded: true, err: errorMessage(e) }));
+      }
     })();
     return () => { cancelled = true; };
-  }, [text, doc.name]);
-  const header = rows[0] || [];
-  const body = rows.slice(1, limit + 1);
+  }, [text, doc.name, canEdit]);
+
+  useEffect(() => {
+    if (!editing) return;
+    const el = editInputRef.current;
+    if (el) { el.focus(); el.select(); }
+  }, [editing?.r, editing?.c]);
+
+  const colCount = (() => {
+    let n = 1;
+    for (const r of data.rows) if (r.length > n) n = r.length;
+    return n;
+  })();
+
+  const commitRows = (next: string[][]) => {
+    if (!canEdit || !onChange || !papaRef.current) return;
+    const cols = (() => { let n = 1; for (const r of next) if (r.length > n) n = r.length; return n; })();
+    const rows = (next.length ? next : [['']]).map((r) => {
+      const rr = r.slice();
+      while (rr.length < cols) rr.push('');
+      return rr;
+    });
+    try {
+      const body = papaRef.current.unparse(rows, { delimiter: data.delimiter || ',', newline: data.newline || '\n' });
+      const nextText = body + (data.trailingNewline ? (data.newline || '\n') : '');
+      if (onChange(nextText)) {
+        setData({ ...data, rows, err: null });
+      }
+    } catch (e) {
+      setData({ ...data, err: errorMessage(e) });
+    }
+  };
+
+  const startEdit = (r: number, c: number, value: string) => {
+    if (!canEdit) return;
+    cancelOnBlur.current = false;
+    setEditing({ r, c, value });
+  };
+
+  const commitEdit = () => {
+    if (!editing) return;
+    if (cancelOnBlur.current) { cancelOnBlur.current = false; setEditing(null); return; }
+    const { r, c, value } = editing;
+    const rows = data.rows.map((row) => row.slice());
+    if (!rows[r]) rows[r] = [];
+    while (rows[r].length <= c) rows[r].push('');
+    if (rows[r][c] === value) { setEditing(null); return; }
+    rows[r][c] = value;
+    setEditing(null);
+    commitRows(rows);
+  };
+
+  const addRow = () => {
+    const rows = data.rows.map((r) => r.slice());
+    rows.push(new Array(colCount).fill(''));
+    commitRows(rows);
+  };
+  const insertRowAfter = (r: number) => {
+    const rows = data.rows.map((x) => x.slice());
+    rows.splice(r + 1, 0, new Array(colCount).fill(''));
+    commitRows(rows);
+  };
+  const deleteRow = (r: number) => {
+    if (data.rows.length <= 1) return;
+    const rows = data.rows.map((x) => x.slice());
+    rows.splice(r, 1);
+    commitRows(rows);
+  };
+  const addCol = () => {
+    const rows = data.rows.map((r) => { const rr = r.slice(); while (rr.length < colCount) rr.push(''); rr.push(''); return rr; });
+    commitRows(rows);
+  };
+  const deleteCol = (c: number) => {
+    if (colCount <= 1) return;
+    const rows = data.rows.map((r) => { const rr = r.slice(); while (rr.length < colCount) rr.push(''); rr.splice(c, 1); return rr; });
+    commitRows(rows);
+  };
+
+  const editInput = () => editing ? (
+    <input ref={editInputRef} class="csv-cell-input" value={editing.value} spellcheck={false}
+      onInput={(e) => { const v = (e.currentTarget as HTMLInputElement).value; setEditing((cur) => cur ? { ...cur, value: v } : cur); }}
+      onBlur={commitEdit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); commitEdit(); }
+        else if (e.key === 'Escape') { e.preventDefault(); cancelOnBlur.current = true; setEditing(null); }
+      }} />
+  ) : null;
+
+  const header = data.rows[0] || [''];
+  const body = data.rows.slice(1, limit + 1);
   return (
     <div class="csv-view">
       <div class="csv-bar">
-        <span class="vd-chip">表格视图（只读）</span>
-        <span class="csv-info">分隔符 <code>{delimiter === '\t' ? '\\t' : delimiter}</code> · {Math.max(0, rows.length - 1)} 行 × {header.length} 列</span>
-        {err && <span class="csv-err" title={err}>解析警告：{err.slice(0, 80)}</span>}
+        <span class="vd-chip">{canEdit ? '表格视图（可编辑）' : '表格视图（只读）'}</span>
+        <span class="csv-info">分隔符 <code>{data.delimiter === '\t' ? '\\t' : data.delimiter}</code> · {Math.max(0, data.rows.length - 1)} 行 × {colCount} 列</span>
+        {canEdit && (
+          <>
+            <button class="vf-btn sm" title="在末尾添加一行" onClick={addRow}>添加行</button>
+            <button class="vf-btn sm" title="在末尾添加一列" onClick={addCol}>添加列</button>
+          </>
+        )}
+        {data.err && <span class="csv-err" title={data.err}>解析警告：{data.err.slice(0, 80)}</span>}
         <div class="sp" />
-        <span class="csv-hint">单元格点击可跳到源码行 · 在源码视图编辑</span>
+        <span class="csv-hint">{canEdit ? '双击单元格编辑 · 点击行号跳到源码行' : '单元格点击可跳到源码行 · 在源码视图编辑'}</span>
       </div>
       <div class="csv-table-wrap">
-        <table class="csv-table">
+        <table class={`csv-table${canEdit ? ' is-editable' : ''}`}>
           <thead>
-            <tr><th class="csv-rn">#</th>{header.map((h, i) => <th key={i} title={h}>{h || <span class="csv-empty">(空)</span>}</th>)}</tr>
+            <tr>
+              <th class="csv-rn">#</th>
+              {Array.from({ length: colCount }, (_, ci) => (
+                <th key={ci} title={header[ci] ?? ''}>
+                  {editing && editing.r === 0 && editing.c === ci ? editInput() : (
+                    <div class="csv-th-inner" onDblClick={() => startEdit(0, ci, header[ci] ?? '')}>
+                      <span class="csv-cell-text">{header[ci] || <span class="csv-empty">(空)</span>}</span>
+                      {canEdit && colCount > 1 && (
+                        <button class="csv-col-del" title="删除该列" onClick={(e) => { e.stopPropagation(); deleteCol(ci); }}><Icon name="close" size={10} /></button>
+                      )}
+                    </div>
+                  )}
+                </th>
+              ))}
+              {canEdit && <th class="csv-actions-head" title="行操作">操作</th>}
+            </tr>
           </thead>
           <tbody>
-            {body.map((r, ri) => (
-              <tr key={ri} onClick={() => onJumpLine(ri + 2)}>
-                <td class="csv-rn">{ri + 2}</td>
-                {header.map((_, ci) => <td key={ci} title={r[ci] ?? ''}>{r[ci] ?? ''}</td>)}
-              </tr>
-            ))}
+            {body.map((r, ri) => {
+              const rowIdx = ri + 1;
+              return (
+                <tr key={ri}>
+                  <td class="csv-rn" title="点击跳到源码行" onClick={() => onJumpLine(ri + 2)}>{ri + 2}</td>
+                  {Array.from({ length: colCount }, (_, ci) => {
+                    const val = r[ci] ?? '';
+                    const isEdit = !!editing && editing.r === rowIdx && editing.c === ci;
+                    return (
+                      <td key={ci} class={isEdit ? 'csv-cell-editing' : canEdit ? 'csv-cell-editable' : ''} title={isEdit ? undefined : val}
+                        onDblClick={() => startEdit(rowIdx, ci, val)}>
+                        {isEdit ? editInput() : val}
+                      </td>
+                    );
+                  })}
+                  {canEdit && (
+                    <td class="csv-row-actions">
+                      <button title="在下方插入行" onClick={() => insertRowAfter(rowIdx)}><Icon name="plus" size={11} /></button>
+                      <button title="删除该行" onClick={() => deleteRow(rowIdx)}><Icon name="close" size={11} /></button>
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
-      {rows.length > limit + 1 && (
-        <div class="csv-more"><button class="vf-btn" onClick={() => setLimit((l) => l + 1000)}>显示更多（已显示 {limit} / {rows.length - 1} 行）</button></div>
+      {data.rows.length > limit + 1 && (
+        <div class="csv-more"><button class="vf-btn" onClick={() => setLimit((l) => l + 1000)}>显示更多（已显示 {limit} / {data.rows.length - 1} 行）</button></div>
       )}
     </div>
   );

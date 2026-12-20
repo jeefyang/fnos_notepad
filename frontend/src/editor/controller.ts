@@ -8,6 +8,7 @@ import { foldEffect, foldedRanges, foldAll, unfoldAll, foldCode, unfoldCode, typ
 import { selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
 import { buildEditorExtensions, createCompartments, setSearchHighlight, buildThemeCompartment, buildEditorAttrs, buildMouseCompartment, buildWrapCompartment, buildGutterCompartment, buildIndentCompartment, buildBracketsCompartment, buildWhitespaceCompartment, buildUnicodeCompartment, buildLanguageCompartment, buildCommentCompartment, type Compartments } from './setup';
 import { loadLanguageSupport, type LangInfo, getLang } from './languages';
+import { logFilterField, setLogFilterEffect, stepLogFilterEffect, type LogFilterConfig, type LogFilterState } from './log';
 import { clipboardImageFiles, droppedImageFiles } from './pasteImage';
 import { compileSearch, findMatchesInText, expandReplacement, applyPreserveCase, type SearchMatch, type SearchOptions } from './search';
 import type { DocModel } from '../model/doc';
@@ -125,6 +126,10 @@ export class EditorController {
     return this.effectiveLangId() === 'log' || this.doc.name.toLowerCase().endsWith('.log');
   }
 
+  private logEnhanceEnabled(): boolean {
+    return this.isLog() && this.doc.largeMode !== 'giant';
+  }
+
   effectiveLangId(): string {
     return this.doc.languageOverride || this.lang?.id || 'plaintext';
   }
@@ -236,13 +241,15 @@ export class EditorController {
       ...buildEditorExtensions({
         comps: this.comps, theme: this.theme, settings: this.settings as any, large: this.isLarge(), lang: this.lang,
         tabSize: this.doc.tabSize, useSpaces: this.doc.insertSpaces, wrap: this.currentWrap(),
-        support: this.langSupport, readOnly: this.doc.readonly, isLog: this.isLog(), lineBase: this.lineBase,
+        support: this.langSupport, readOnly: this.doc.readonly, isLog: this.logEnhanceEnabled(), lineBase: this.lineBase,
       }),
     ];
   }
 
   private makeState(text: string): EditorState {
-    return EditorState.create({ doc: text, extensions: this.extensions() });
+    let state = EditorState.create({ doc: text, extensions: this.extensions() });
+    if (this.doc.logFilter) state = state.update({ effects: setLogFilterEffect.of(this.doc.logFilter) }).state;
+    return state;
   }
 
   /** Replace the whole document content and reset undo history. */
@@ -332,7 +339,7 @@ export class EditorController {
         this.comps.brackets.reconfigure(this.bracketsExtension()),
         this.comps.whitespace.reconfigure(buildWhitespaceCompartment(s.showWhitespace && !large)),
         this.comps.unicode.reconfigure(buildUnicodeCompartment(s.unicodeHighlight && !large)),
-        this.comps.language.reconfigure(buildLanguageCompartment(this.langSupport, this.isLog(), large)),
+        this.comps.language.reconfigure(buildLanguageCompartment(this.langSupport, this.logEnhanceEnabled())),
         this.comps.comment.reconfigure(buildCommentCompartment(this.lang)),
         this.comps.features.reconfigure(this.buildFeatures()),
         this.comps.readOnly.reconfigure(this.doc.readonly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
@@ -364,7 +371,7 @@ export class EditorController {
       this.comps.brackets.reconfigure(this.bracketsExtension()),
       this.comps.whitespace.reconfigure(buildWhitespaceCompartment(s.showWhitespace && !large)),
       this.comps.unicode.reconfigure(buildUnicodeCompartment(s.unicodeHighlight && !large)),
-      this.comps.language.reconfigure(buildLanguageCompartment(this.langSupport, this.isLog(), large)),
+      this.comps.language.reconfigure(buildLanguageCompartment(this.langSupport, this.logEnhanceEnabled())),
       this.comps.features.reconfigure(this.buildFeatures()),
     ];
     this.view.dispatch({ effects });
@@ -376,10 +383,9 @@ export class EditorController {
     const support = await loadLanguageSupport(info);
     if (this.destroyed || token !== this.langToken) return;
     this.langSupport = support;
-    const large = this.isLarge();
     this.view.dispatch({
       effects: [
-        this.comps.language.reconfigure(buildLanguageCompartment(support, this.isLog(), large)),
+        this.comps.language.reconfigure(buildLanguageCompartment(support, this.logEnhanceEnabled())),
         this.comps.comment.reconfigure(buildCommentCompartment(info)),
         this.comps.features.reconfigure(this.buildFeatures()),
       ],
@@ -439,6 +445,29 @@ export class EditorController {
   setWrappedByLanguage(_langId: string): void {
     if (this.destroyed) return;
     this.view.dispatch({ effects: this.comps.wrap.reconfigure(buildWrapCompartment(this.currentWrap())) });
+  }
+
+  /* ---------- log filter ---------- */
+
+  setLogFilter(config: LogFilterConfig | null): void {
+    if (this.destroyed) return;
+    this.view.dispatch({ effects: setLogFilterEffect.of(config) });
+  }
+
+  getLogFilter(): LogFilterState | null {
+    return this.view.state.field(logFilterField, false) ?? null;
+  }
+
+  stepLogFilter(delta: number): boolean {
+    if (this.destroyed) return false;
+    const st = this.view.state.field(logFilterField, false);
+    if (!st || !st.lines.length) return false;
+    const cur = st.current < 0 ? 0 : (st.current + delta + st.lines.length) % st.lines.length;
+    const lineNo = st.lines[cur];
+    const doc = this.view.state.doc;
+    const pos = doc.line(Math.max(1, Math.min(lineNo, doc.lines))).from;
+    this.view.dispatch({ effects: [stepLogFilterEffect.of(delta), EditorView.scrollIntoView(pos, { y: 'center' })] });
+    return true;
   }
 
   /* ---------- cursor & scroll ---------- */

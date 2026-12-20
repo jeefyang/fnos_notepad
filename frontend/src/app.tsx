@@ -1,19 +1,37 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { useApp } from './state';
 import { Icon } from './icons';
 import { Sash, Toasts, ContextMenu } from './components/common';
 import { Explorer } from './components/Explorer';
-import { SearchPanel } from './components/SearchPanel';
-import { RecentPanel, ThemePanel, IconThemePanel, SettingsPanel } from './components/SidePanels';
 import { StatusBar } from './components/StatusBar';
 import { LayoutView } from './components/Layout';
-import { ModalHost } from './components/Dialogs';
-import { Palette } from './components/Palette';
+
+const loadDialogs = () => import('./components/Dialogs');
+const loadPalette = () => import('./components/Palette');
+const loadSearchPanel = () => import('./components/SearchPanel');
+const loadSidePanels = () => import('./components/SidePanels');
+
+function LazyComponent({ load, name, props }: { load: () => Promise<any>; name: string; props: Record<string, any> }) {
+  const [Comp, setComp] = useState<any>(null);
+  useEffect(() => {
+    let alive = true;
+    load().then((m) => { if (alive) setComp(() => m[name]); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  return Comp ? <Comp {...props} /> : null;
+}
 
 export function App() {
   const app = useApp();
   const S = app.S;
   const sideRef = useRef<HTMLElement>(null);
+
+  // warm the dialogs chunk in the background after the first paint
+  useEffect(() => {
+    if (!S.ready) return;
+    const id = window.setTimeout(() => { void loadDialogs(); }, 1800);
+    return () => window.clearTimeout(id);
+  }, [S.ready]);
 
   // open files from the quick-open palette (or absolute path input)
   const openFromPalette = (path: string, opts?: { preview?: boolean; split?: boolean }) => {
@@ -84,11 +102,11 @@ export function App() {
 
         <aside ref={sideRef} class="vf-side" style={S.mobile ? undefined : { width: `${S.sidebarWidth}px` }} aria-label="侧栏">
           {S.sidebarPanel === 'files' && <div class="vf-panel on"><Explorer app={app} /></div>}
-          {S.sidebarPanel === 'search' && <div class="vf-panel on"><SearchPanel app={app} /></div>}
-          {S.sidebarPanel === 'recent' && <div class="vf-panel on"><RecentPanel app={app} /></div>}
-          {S.sidebarPanel === 'theme' && <div class="vf-panel on"><ThemePanel app={app} /></div>}
-          {S.sidebarPanel === 'icontheme' && <div class="vf-panel on"><IconThemePanel app={app} /></div>}
-          {S.sidebarPanel === 'settings' && <div class="vf-panel on"><SettingsPanel app={app} /></div>}
+          {S.sidebarPanel === 'search' && <div class="vf-panel on"><LazyComponent load={loadSearchPanel} name="SearchPanel" props={{ app }} /></div>}
+          {S.sidebarPanel === 'recent' && <div class="vf-panel on"><LazyComponent load={loadSidePanels} name="RecentPanel" props={{ app }} /></div>}
+          {S.sidebarPanel === 'theme' && <div class="vf-panel on"><LazyComponent load={loadSidePanels} name="ThemePanel" props={{ app }} /></div>}
+          {S.sidebarPanel === 'icontheme' && <div class="vf-panel on"><LazyComponent load={loadSidePanels} name="IconThemePanel" props={{ app }} /></div>}
+          {S.sidebarPanel === 'settings' && <div class="vf-panel on"><LazyComponent load={loadSidePanels} name="SettingsPanel" props={{ app }} /></div>}
         </aside>
         {S.sidebarOpen && !S.mobile && (
           <Sash dir="h" className="side-sash" onDrag={(delta) => app.setSidebarWidth(S.sidebarWidth + delta)}
@@ -105,8 +123,8 @@ export function App() {
 
       <Toasts items={S.toasts as any} onClose={(id) => app.closeToast(id)} />
       {S.ctxMenu && <ContextMenu x={S.ctxMenu.x} y={S.ctxMenu.y} items={S.ctxMenu.items as any} onClose={() => app.closeContextMenu()} />}
-      <ModalHost app={app} />
-      {S.paletteOpen && <Palette app={app} onOpenFile={openFromPalette} />}
+      {S.modal && <LazyComponent load={loadDialogs} name="ModalHost" props={{ app }} />}
+      {S.paletteOpen && <LazyComponent load={loadPalette} name="Palette" props={{ app, onOpenFile: openFromPalette }} />}
     </div>
   );
 }

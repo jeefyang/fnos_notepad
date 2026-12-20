@@ -821,6 +821,39 @@ function PickerModal({ m, app }: { m: Extract<ModalState, { type: 'picker' }>; a
   }
 }
 
+/* ======================= lazy heavy modals ======================= */
+function LazySettingsModal({ m, app }: { m: Extract<ModalState, { type: 'settings' }>; app: AppApi }) {
+  const [Comp, setComp] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    import('./SettingsModal').then((mod) => { if (alive) setComp(() => mod.SettingsModal); }).catch((e) => { if (alive) setErr(String(e)); });
+    return () => { alive = false; };
+  }, []);
+  if (Comp) return <Comp m={m} app={app} />;
+  return (
+    <Modal title="设置" onClose={() => app.closeModal()} width={Math.min(980, window.innerWidth - 24)} className="modal-settings">
+      <div class="lazy-modal-loading">{err ? `设置加载失败：${err}` : <><span class="spinner sm" /> 正在加载设置…</>}</div>
+    </Modal>
+  );
+}
+
+function LazyThemeEditorModal({ app }: { app: AppApi }) {
+  const [Comp, setComp] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    import('./ThemeEditorModal').then((mod) => { if (alive) setComp(() => mod.ThemeEditorModal); }).catch((e) => { if (alive) setErr(String(e)); });
+    return () => { alive = false; };
+  }, []);
+  if (Comp) return <Comp app={app} />;
+  return (
+    <Modal title="新建自定义主题" onClose={() => app.closeModal()} width={780}>
+      <div class="lazy-modal-loading">{err ? `主题编辑器加载失败：${err}` : <><span class="spinner sm" /> 正在加载主题编辑器…</>}</div>
+    </Modal>
+  );
+}
+
 /* ======================= exported dispatcher ======================= */
 export function ModalHost({ app }: { app: AppApi }) {
   const m = app.S.modal;
@@ -842,11 +875,8 @@ export function ModalHost({ app }: { app: AppApi }) {
     case 'encodingError': return <EncodingErrorDialog m={m} app={app} />;
     case 'externalConflict': return <ExternalConflictDialog m={m} app={app} />;
     case 'picker': return <PickerModal m={m} app={app} />;
-    case 'settings': return <SettingsModal m={m} app={app} />;
-    case 'themeEditor': return <ThemeEditorModal app={app} />;
+    case 'settings': return <LazySettingsModal m={m} app={app} />;
+    case 'themeEditor': return <LazyThemeEditorModal app={app} />;
     default: return null;
   }
 }
-
-import { SettingsModal } from './SettingsModal';
-import { ThemeEditorModal } from './ThemeEditorModal';

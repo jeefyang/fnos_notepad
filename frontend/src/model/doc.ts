@@ -14,6 +14,7 @@ export interface GiantSearchState extends GiantSearchOpts {
   truncated: boolean; error: string | null; elapsedMs?: number;
   abort?: AbortController | null;
 }
+export type LogLevelFilter = 'all' | 'error' | 'warn' | 'info' | 'debug' | 'other';
 export interface GiantPageState {
   offset: number; end: number; firstLine: number; lastLine: number; totalLines: number;
   eof: boolean; truncatedLine: boolean; partialStart: boolean;
@@ -64,6 +65,7 @@ export interface DocModel {
   giant?: GiantPageState | null;
   tailMode: boolean;         // log follow
   tailOffset: number;
+  logFilter?: { query: string; level: LogLevelFilter };
   loadedOnce?: boolean;
   recoveredDraft?: boolean;
   warnedExternalResolved?: number;

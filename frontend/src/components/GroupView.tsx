@@ -10,6 +10,7 @@ import { Icon } from '../icons';
 import { TabsBar } from './TabsBar';
 import { Breadcrumb } from './Breadcrumb';
 import { FindWidget } from './FindWidget';
+import { LogToolbar } from './LogToolbar';
 import { encodingLabel } from './StatusBar';
 import { fmtBytes } from '../util';
 import { MarkdownPreview, CsvPreview, ImageViewer, BinaryViewer, makeScrollSync } from './previews';
@@ -134,7 +135,7 @@ function EditorHost({ app, doc, group, previewOn, scrollSync }: { app: AppApi; d
       {doc.tailMode && (
         <div class="editor-banner tail">
           <span class="tail-dot" /> 正在实时跟随日志末尾
-          <button class="banner-btn" onClick={() => app.stopTailFollow(doc)}>停止跟随</button>
+          <button class="banner-btn" onClick={() => { app.stopTailFollow(doc); app.force(); }}>停止跟随</button>
         </div>
       )}
     </>
@@ -293,13 +294,13 @@ function GiantBar({ app, doc, group }: { app: AppApi; doc: DocModel; group: Grou
 }
 
 /* ---------------- Markdown preview pane ---------------- */
-function MarkdownPane({ doc, text, scrollSync, width, onWidth, isMd, theme, math, mermaid }: { doc: DocModel; text: string; scrollSync: ReturnType<typeof makeScrollSync>; width: number; onWidth: (w: number) => void; isMd: boolean; theme: ThemeDefinition; math: boolean; mermaid: boolean }) {
+function MarkdownPane({ doc, text, scrollSync, width, onWidth, isMd, theme, math, mermaid, editable, onEditText }: { doc: DocModel; text: string; scrollSync: ReturnType<typeof makeScrollSync>; width: number; onWidth: (w: number) => void; isMd: boolean; theme: ThemeDefinition; math: boolean; mermaid: boolean; editable: boolean; onEditText: (next: string) => boolean }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   return (
     <section class="vf-preview" ref={wrapRef} style={{ width: width < 1 ? `${Math.round(width * 100)}%` : `${width}px` }}>
       {isMd
-        ? <MarkdownPreview doc={doc} initialText={text} scrollSync={scrollSync} theme={theme} math={math} mermaid={mermaid} />
-        : <CsvPreview doc={doc} text={text} onJumpLine={(line) => {
+        ? <MarkdownPreview doc={doc} initialText={text} scrollSync={scrollSync} theme={theme} math={math} mermaid={mermaid} editable={editable} onEditText={onEditText} />
+        : <CsvPreview doc={doc} text={text} editable={editable} onChange={onEditText} onJumpLine={(line) => {
           const ev = new CustomEvent('fnpad-goto-line', { detail: { key: doc.key, line } });
           window.dispatchEvent(ev);
         }} />}
@@ -396,6 +397,7 @@ export function GroupView({ app, group }: { app: AppApi; group: GroupState }) {
   const lang = doc ? app.langForDoc(doc, (doc.text.split('\n', 1)[0] || '')) : null;
   const isMd = !!doc && lang?.id === 'markdown' && !doc.binary && !doc.image;
   const isCsv = !!doc && (lang?.id === 'csv' || lang?.id === 'tsv') && !doc.binary && !doc.image;
+  const isLogDoc = !!doc && !doc.binary && !doc.image && !doc.missing && doc.largeMode !== 'giant' && (lang?.id === 'log' || doc.name.toLowerCase().endsWith('.log'));
   const canPreview = !!doc && !doc.binary && !doc.image && !doc.missing && doc.largeMode === 'normal' && (isMd || isCsv);
   const previewOn = !!doc && g.preview.enabled && canPreview;
   const narrowMode: 'edit' | 'preview' = (S as any).narrowMode === 'preview' ? 'preview' : 'edit';
@@ -510,6 +512,7 @@ export function GroupView({ app, group }: { app: AppApi; group: GroupState }) {
       <>
         <div class="editor-area">
           {doc.largeMode === 'giant' && doc.giant && <GiantBar app={app} doc={doc} group={g} />}
+          {isLogDoc && <LogToolbar key={doc.key} app={app} doc={doc} />}
           {doc.giant && doc.giant.error && (
             <div class="giant-error" role="alert">
               <Icon name="warn" size={16} />
@@ -536,6 +539,7 @@ export function GroupView({ app, group }: { app: AppApi; group: GroupState }) {
     ) : null;
     const previewEl = showPreview ? (
       <MarkdownPane doc={doc} text={doc.text} scrollSync={scrollSyncRef.current} isMd={isMd} theme={S.theme} math={S.settings.markdownMath !== false} mermaid={S.settings.markdownMermaid !== false} width={g.preview.width || S.previewWidth || 0.4}
+        editable={!doc.readonly} onEditText={(next) => app.replaceDocText(doc, next)}
         onWidth={(w) => { g.preview.width = w; app.scheduleSessionSave(); app.force(); }} />
     ) : null;
     return <div class={`group-content${previewOn ? ' has-preview' : ''}`}>{editorEl}{previewEl}</div>;
