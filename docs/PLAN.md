@@ -1568,3 +1568,10 @@ checkport             = false
 - **首屏包体继续瘦身**：
   - 预览组件（Markdown/CSV/图片/PDF/二进制）改为 `GroupView` 内按需动态 `import('./previews')`，滚动同步总线抽到 `frontend/src/previewBus.ts`（仅类型导入），Markdown 工具、`MobileApp`、`IconPackManager` 等也均为独立懒加载 chunk；前端构建首屏入口 chunk 约 16.6 KB raw / 7.0 KB gzip，app chunk 约 374.9 KB raw / 124.0 KB gzip，themes 共享 chunk 约 433.9 KB raw / 140.8 KB gzip，移动端 `MobileApp` chunk 仅 19.3 KB raw / 6.8 KB gzip，`previews` 17.1 KB / 6.9 KB gzip，`markdownTools` 8.4 KB / 3.8 KB。
 - **验证**：`npx tsc --noEmit`、`npm run build` 与 WSL `cargo check --target x86_64-unknown-linux-musl` 均通过；后端用 curl 验证目录 zip 可被 `unzip -l/-p` 正常读取、`/api/fs/compare` 返回正确 counts/entries、`/api/todos` 扫描工作区、`/api/iconpacks` CRUD 与 settings 持久化。浏览器实测：① 目录多选右键「比较所选文件夹」打开对比弹窗（1 差异/1 右侧独有/1 左侧独有/1 相同），点击差异行进入 Diff 弹窗；目录右键下载 zip、PDF 标签页 iframe 渲染 `Hello fnpad PDF`；② TODO 面板当前文件扫描 3 处、点击跳行定位，`Ctrl+Shift+Y` 打开面板；③ Markdown TOC/表格格式化/链接检查单测与浏览器右键菜单、问题弹窗、点击定位、粘贴 URL 自动链接；④ 面包屑符号路径随 Markdown 标题层级变化，`Ctrl+Shift+.` 聚焦、方向键移动、Esc 回编辑器，点击符号段跳转；⑤ 打印/导出 PDF 通过命令面板触发后生成含标题/正文/导出样式/打印 CSS 的新窗口 HTML 并调用 `print()`；⑥ 设置备份导出/导入（修改字号/密度/字间距）成功且导入后设置窗口重新打开在数据页；图标主题包导入后行显示当前选中、Explorer 使用自定义图标、删除后自动回退 material；⑦ 6 套新主题可切换（Obsidian `#0a0a0c`、Mint Light `#f4fbf7`），紧凑密度与减少动效/字间距生效并恢复；⑧ 移动端 396×844：默认加载 PC 当前标签页 `note.md`、查找 `todo` 高亮 3 处并上一处/下一处切换、点击编辑修改保存写盘、草稿自动保存/刷新后恢复 banner、取消确认删除草稿、外部修改触发冲突并验证覆盖保存与重新加载磁盘版本、文件抽屉筛选选择 `hello.txt`、图片/PDF/二进制卡片正常。控制台无新增运行错误。真机安装与真机交互由用户手动测试。
+
+### 12.24 应用图标替换（v0.0.19，2026-12-21）
+
+- 根目录新增 `gemini-svg.svg`（512×512，深色圆角底 + 白色牛角 + 文档框与彩色文本行/光标）作为新版应用图标。
+- 已将 `frontend/public/app-icon.svg` 与 `ui-preview/app-icon.svg` 替换为新版 SVG（并重新生成 `ui-preview/index.html` 内嵌的 data URI），页面 favicon、启动页、空状态、关于页与移动端首页/启动页图标随之更新。
+- 使用 ImageMagick（Librsvg 2.40.20 渲染）从新版 SVG 导出 8-bit sRGB RGBA PNG：`packaging/fnpad/ICON.PNG`、`ICON_256.PNG`（64×64 / 256×256）以及 `packaging/fnpad/app/ui/images/icon_64.png`、`icon_256.png`（同源拷贝）。
+- **验证**：`npx tsc --noEmit` 与 `npm run build` 通过；浏览器请求 `/app-icon.svg` 为新版内容（含 `viewBox="0 0 512 512"` 与 `#38BDF8`，无旧版 `#FFC66B`），图片加载正常（512×512）；PNG 尺寸/色彩类型校验为 64×64 / 256×256、8-bit RGBA 且四角透明。
