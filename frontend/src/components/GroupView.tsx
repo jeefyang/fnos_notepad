@@ -14,6 +14,7 @@ import { LogToolbar } from './LogToolbar';
 import { encodingLabel } from './StatusBar';
 import { fmtBytes } from '../util';
 import { MarkdownPreview, CsvPreview, ImageViewer, BinaryViewer, makeScrollSync } from './previews';
+import { StructuredPreview } from './StructuredPreview';
 import { openTabDrag } from './tabDrag';
 
 /* ---------------- CodeMirror editor host ---------------- */
@@ -294,16 +295,21 @@ function GiantBar({ app, doc, group }: { app: AppApi; doc: DocModel; group: Grou
 }
 
 /* ---------------- Markdown preview pane ---------------- */
-function MarkdownPane({ doc, text, scrollSync, width, onWidth, isMd, theme, math, mermaid, editable, onEditText }: { doc: DocModel; text: string; scrollSync: ReturnType<typeof makeScrollSync>; width: number; onWidth: (w: number) => void; isMd: boolean; theme: ThemeDefinition; math: boolean; mermaid: boolean; editable: boolean; onEditText: (next: string) => boolean }) {
+function MarkdownPane({ doc, text, scrollSync, width, onWidth, isMd, structured, theme, math, mermaid, editable, onEditText }: { doc: DocModel; text: string; scrollSync: ReturnType<typeof makeScrollSync>; width: number; onWidth: (w: number) => void; isMd: boolean; structured: 'json' | 'yaml' | null; theme: ThemeDefinition; math: boolean; mermaid: boolean; editable: boolean; onEditText: (next: string) => boolean }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   return (
     <section class="vf-preview" ref={wrapRef} style={{ width: width < 1 ? `${Math.round(width * 100)}%` : `${width}px` }}>
       {isMd
         ? <MarkdownPreview doc={doc} initialText={text} scrollSync={scrollSync} theme={theme} math={math} mermaid={mermaid} editable={editable} onEditText={onEditText} />
-        : <CsvPreview doc={doc} text={text} editable={editable} onChange={onEditText} onJumpLine={(line) => {
-          const ev = new CustomEvent('fnpad-goto-line', { detail: { key: doc.key, line } });
-          window.dispatchEvent(ev);
-        }} />}
+        : structured
+          ? <StructuredPreview doc={doc} text={text} kind={structured} onJumpLine={(line) => {
+            const ev = new CustomEvent('fnpad-goto-line', { detail: { key: doc.key, line } });
+            window.dispatchEvent(ev);
+          }} />
+          : <CsvPreview doc={doc} text={text} editable={editable} onChange={onEditText} onJumpLine={(line) => {
+            const ev = new CustomEvent('fnpad-goto-line', { detail: { key: doc.key, line } });
+            window.dispatchEvent(ev);
+          }} />}
       <div class="preview-sash" title="拖动调整预览宽度（双击复位）"
         onPointerDown={(e) => {
           e.preventDefault();
@@ -397,8 +403,9 @@ export function GroupView({ app, group }: { app: AppApi; group: GroupState }) {
   const lang = doc ? app.langForDoc(doc, (doc.text.split('\n', 1)[0] || '')) : null;
   const isMd = !!doc && lang?.id === 'markdown' && !doc.binary && !doc.image;
   const isCsv = !!doc && (lang?.id === 'csv' || lang?.id === 'tsv') && !doc.binary && !doc.image;
+  const structuredKind: 'json' | 'yaml' | null = !!doc && !doc.binary && !doc.image && lang?.format === 'json' ? 'json' : !!doc && !doc.binary && !doc.image && lang?.format === 'yaml' ? 'yaml' : null;
   const isLogDoc = !!doc && !doc.binary && !doc.image && !doc.missing && doc.largeMode !== 'giant' && (lang?.id === 'log' || doc.name.toLowerCase().endsWith('.log'));
-  const canPreview = !!doc && !doc.binary && !doc.image && !doc.missing && doc.largeMode === 'normal' && (isMd || isCsv);
+  const canPreview = !!doc && !doc.binary && !doc.image && !doc.missing && doc.largeMode === 'normal' && (isMd || isCsv || !!structuredKind);
   const previewOn = !!doc && g.preview.enabled && canPreview;
   const narrowMode: 'edit' | 'preview' = (S as any).narrowMode === 'preview' ? 'preview' : 'edit';
   const showPreview = previewOn && ((S.narrow && narrowMode === 'preview') || !S.narrow);
@@ -420,7 +427,9 @@ export function GroupView({ app, group }: { app: AppApi; group: GroupState }) {
       const det = (e as CustomEvent).detail;
       if (!det || !doc || det.key !== doc.key) return;
       const ctrl = app.getController(doc.key);
-      if (ctrl && !ctrl.destroyed) { ctrl.setCursor(det.line, 1); ctrl.focus(); }
+      if (ctrl && !ctrl.destroyed) { ctrl.setCursor(det.line, 1); }
+      if (S.narrow && (S as any).narrowMode === 'preview') { (S as any).narrowMode = 'edit'; app.force(); }
+      if (ctrl && !ctrl.destroyed) ctrl.focus();
     };
     window.addEventListener('fnpad-goto-line', onGoto as EventListener);
     return () => window.removeEventListener('fnpad-goto-line', onGoto as EventListener);
@@ -538,7 +547,7 @@ export function GroupView({ app, group }: { app: AppApi; group: GroupState }) {
       </>
     ) : null;
     const previewEl = showPreview ? (
-      <MarkdownPane doc={doc} text={doc.text} scrollSync={scrollSyncRef.current} isMd={isMd} theme={S.theme} math={S.settings.markdownMath !== false} mermaid={S.settings.markdownMermaid !== false} width={g.preview.width || S.previewWidth || 0.4}
+      <MarkdownPane doc={doc} text={doc.text} scrollSync={scrollSyncRef.current} isMd={isMd} structured={structuredKind} theme={S.theme} math={S.settings.markdownMath !== false} mermaid={S.settings.markdownMermaid !== false} width={g.preview.width || S.previewWidth || 0.4}
         editable={!doc.readonly} onEditText={(next) => app.replaceDocText(doc, next)}
         onWidth={(w) => { g.preview.width = w; app.scheduleSessionSave(); app.force(); }} />
     ) : null;

@@ -22,7 +22,7 @@ export type ModalState =
   | { type: 'fileInfo'; path: string }
   | { type: 'saveAs'; docKey: string }
   | { type: 'notifications' }
-  | { type: 'diff'; title: string; leftTitle: string; rightTitle: string; left: string; right: string; readOnly?: boolean; path?: string | null; allowRestore?: boolean; restoreVersionId?: string; allowSaveBack?: boolean; rightIsDisk?: boolean }
+  | { type: 'diff'; title: string; leftTitle: string; rightTitle: string; left: string; right: string; readOnly?: boolean; path?: string | null; rightPath?: string | null; allowRestore?: boolean; restoreVersionId?: string; allowSaveBack?: boolean; rightIsDisk?: boolean }
   | { type: 'symbols'; groupId?: string }
   | { type: 'gotoLine'; groupId?: string }
   | { type: 'picker'; kind: PickerKind; groupId?: string; tabIndex?: number }
@@ -41,6 +41,8 @@ export type ModalState =
   | { type: 'confirm'; title: string; message: string; detail?: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean; extra?: { label: string; value: string }[]; resolve: (v: string) => void }
   | { type: 'prompt'; title: string; label?: string; value: string; placeholder?: string; confirmLabel?: string; selectStem?: boolean; validate?: (v: string) => string | null; onConfirm: (v: string) => Promise<void> | void }
   | { type: 'error'; title: string; message: string; detail?: string }
+  | { type: 'batchRename'; paths: string[] }
+  | { type: 'batchConvert'; paths: string[] }
   | { type: 'themeEditor' };
 
 export type PickerKind = 'language' | 'encoding' | 'theme' | 'iconTheme' | 'eol' | 'indent' | 'layout' | 'tabOverflow';
@@ -105,6 +107,7 @@ export interface DiffSpec {
   right: string;
   readOnly?: boolean;
   path?: string | null;
+  rightPath?: string | null;
   allowRestore?: boolean;
   restoreVersionId?: string;
   allowSaveBack?: boolean;

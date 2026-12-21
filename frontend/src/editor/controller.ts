@@ -9,6 +9,7 @@ import { selectNextOccurrence, selectSelectionMatches } from '@codemirror/search
 import { buildEditorExtensions, createCompartments, setSearchHighlight, buildThemeCompartment, buildEditorAttrs, buildMouseCompartment, buildWrapCompartment, buildGutterCompartment, buildIndentCompartment, buildBracketsCompartment, buildWhitespaceCompartment, buildUnicodeCompartment, buildLanguageCompartment, buildCommentCompartment, type Compartments } from './setup';
 import { loadLanguageSupport, type LangInfo, getLang } from './languages';
 import { logFilterField, setLogFilterEffect, stepLogFilterEffect, type LogFilterConfig, type LogFilterState } from './log';
+import { bookmarkField, toggleBookmarkEffect, clearBookmarksEffect } from './bookmarks';
 import { clipboardImageFiles, droppedImageFiles } from './pasteImage';
 import { compileSearch, findMatchesInText, expandReplacement, applyPreserveCase, type SearchMatch, type SearchOptions } from './search';
 import type { DocModel } from '../model/doc';
@@ -470,6 +471,56 @@ export class EditorController {
     return true;
   }
 
+  /* ---------- bookmarks ---------- */
+
+  toggleBookmark(): { added: boolean; line: number } | null {
+    if (this.destroyed) return null;
+    const { state } = this.view;
+    const line = state.doc.lineAt(state.selection.main.head);
+    const before = (state.field(bookmarkField, false) || []).includes(line.from);
+    this.view.dispatch({ effects: toggleBookmarkEffect.of(line.from) });
+    return { added: !before, line: line.number + this.lineBase };
+  }
+
+  getBookmarks(): { line: number; text: string }[] {
+    const marks = this.view.state.field(bookmarkField, false) || [];
+    const doc = this.view.state.doc;
+    return marks.map((p) => {
+      const ln = doc.lineAt(Math.min(p, doc.length));
+      return { line: ln.number + this.lineBase, text: ln.text.slice(0, 140) };
+    });
+  }
+
+  clearBookmarks(): boolean {
+    if (this.destroyed) return false;
+    const marks = this.view.state.field(bookmarkField, false) || [];
+    if (!marks.length) return false;
+    this.view.dispatch({ effects: clearBookmarksEffect.of(null) });
+    return true;
+  }
+
+  gotoBookmark(dir: 1 | -1): boolean {
+    if (this.destroyed) return false;
+    const marks = this.view.state.field(bookmarkField, false) || [];
+    if (!marks.length) return false;
+    const doc = this.view.state.doc;
+    const curLine = doc.lineAt(this.view.state.selection.main.head).number;
+    const lines: number[] = [];
+    for (const p of marks) {
+      const n = doc.lineAt(Math.min(p, doc.length)).number;
+      if (!lines.includes(n)) lines.push(n);
+    }
+    lines.sort((a, b) => a - b);
+    let target: number | undefined;
+    if (dir > 0) target = lines.find((n) => n > curLine) ?? lines[0];
+    else target = [...lines].reverse().find((n) => n < curLine) ?? lines[lines.length - 1];
+    if (target === undefined) return false;
+    const line = doc.line(target);
+    this.view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: 'center' }) });
+    this.view.focus();
+    return true;
+  }
+
   /* ---------- cursor & scroll ---------- */
 
   getCursor(): { line: number; ch: number; selLength: number; selLines: number; cursors: number; head: number } {
@@ -571,6 +622,88 @@ export class EditorController {
   transformUpper(): void { this.mapSelections((s) => s.toUpperCase()); }
   transformLower(): void { this.mapSelections((s) => s.toLowerCase()); }
   transformTitle(): void { this.mapSelections((s) => s.replace(/\b\w/g, (c) => c.toUpperCase())); }
+
+  /** Apply a text transform to every non-empty selection, or to the whole document when nothing is selected. */
+  replaceSelectionsOrAll(fn: (text: string) => string): { ok: boolean; error?: string; changed: boolean } {
+    if (this.doc.readonly) return { ok: false, error: '当前文件为只读', changed: false };
+    const { state } = this.view;
+    try {
+      const nonEmpty = state.selection.ranges.filter((r) => r.from !== r.to);
+      if (nonEmpty.length) {
+        const changes: { from: number; to: number; insert: string }[] = [];
+        let changed = false;
+        for (const r of nonEmpty) {
+          const sel = state.sliceDoc(r.from, r.to);
+          const next = fn(sel);
+          if (next !== sel) { changes.push({ from: r.from, to: r.to, insert: next }); changed = true; }
+        }
+        if (changes.length) this.view.dispatch({ changes, userEvent: 'input' });
+        return { ok: true, changed };
+      }
+      const all = state.doc.toString();
+      const next = fn(all);
+      if (next === all) return { ok: true, changed: false };
+      this.view.dispatch({ changes: { from: 0, to: state.doc.length, insert: next }, userEvent: 'input' });
+      return { ok: true, changed: true };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e), changed: false };
+    }
+  }
+
+  async replaceSelectionsOrAllAsync(fn: (text: string) => Promise<string>): Promise<{ ok: boolean; error?: string; changed: boolean }> {
+    if (this.doc.readonly) return { ok: false, error: '当前文件为只读', changed: false };
+    const state = this.view.state;
+    const docBefore = state.doc;
+    try {
+      const nonEmpty = state.selection.ranges.filter((r) => r.from !== r.to);
+      if (nonEmpty.length) {
+        const changes: { from: number; to: number; insert: string }[] = [];
+        let changed = false;
+        for (const r of nonEmpty) {
+          const sel = state.sliceDoc(r.from, r.to);
+          const next = await fn(sel);
+          if (next !== sel) { changes.push({ from: r.from, to: r.to, insert: next }); changed = true; }
+        }
+        if (this.destroyed) return { ok: false, error: '编辑器已关闭', changed: false };
+        if (this.view.state.doc !== docBefore) return { ok: false, error: '文档在转换期间发生变化，请重试', changed: false };
+        if (changes.length) this.view.dispatch({ changes, userEvent: 'input' });
+        return { ok: true, changed };
+      }
+      const all = state.doc.toString();
+      const next = await fn(all);
+      if (this.destroyed) return { ok: false, error: '编辑器已关闭', changed: false };
+      if (this.view.state.doc !== docBefore) return { ok: false, error: '文档在转换期间发生变化，请重试', changed: false };
+      if (next === all) return { ok: true, changed: false };
+      this.view.dispatch({ changes: { from: 0, to: state.doc.length, insert: next }, userEvent: 'input' });
+      return { ok: true, changed: true };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e), changed: false };
+    }
+  }
+
+  selectedOrAllText(): { text: string; selected: boolean } {
+    const { state } = this.view;
+    const nonEmpty = state.selection.ranges.filter((r) => r.from !== r.to);
+    if (nonEmpty.length) return { text: nonEmpty.map((r) => state.sliceDoc(r.from, r.to)).join(''), selected: true };
+    return { text: state.doc.toString(), selected: false };
+  }
+
+  insertAtSelections(make: (index: number) => string): boolean {
+    if (this.doc.readonly) return false;
+    const { state } = this.view;
+    let i = 0;
+    try {
+      const tr = state.changeByRange((range) => {
+        const insert = make(i++);
+        return {
+          changes: { from: range.from, to: range.to, insert },
+          range: EditorSelection.cursor(range.from + insert.length),
+        };
+      });
+      this.view.dispatch(tr, { userEvent: 'input' });
+      return true;
+    } catch { return false; }
+  }
 
   sortLines(desc: boolean, caseSensitive = true): void {
     this.transformLines((lines) => {

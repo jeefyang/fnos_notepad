@@ -11,6 +11,8 @@ import { extractSymbols } from '../markdown';
 import { basename, dirname, fmtBytes, fmtDateTime, fmtShortTime } from '../util';
 import { encodingLabel } from './StatusBar';
 import { switchIconTheme } from './iconThemes';
+import { ENCODINGS } from '../encodings';
+import { BatchRenameDialog, BatchConvertDialog } from './BatchDialogs';
 
 /* ======================= generic dialogs ======================= */
 
@@ -435,8 +437,12 @@ function HistoryDialog({ m, app }: { m: Extract<ModalState, { type: 'history' }>
     setBusy(true);
     try {
       const v = await api.versionGet(m.path, selId);
-      const cur = currentText();
-      app.openModal({ type: 'diff', title: `${m.name} ↔ 历史版本`, leftTitle: `历史版本 ${fmtShortTime(v.id.length >= 13 ? Number(v.id) : Date.now())}`, rightTitle: cur !== null ? '当前编辑器内容' : '当前磁盘内容', left: v.text, right: cur ?? '', readOnly: true, path: m.path, allowRestore: true, restoreVersionId: selId });
+      let cur = currentText();
+      const rightTitle = cur !== null ? '当前编辑器内容' : '当前磁盘内容';
+      if (cur === null) {
+        try { const r = await api.read(m.path); cur = r.text ?? ''; } catch { cur = ''; }
+      }
+      app.openModal({ type: 'diff', title: `${m.name} ↔ 历史版本`, leftTitle: `历史版本 ${fmtShortTime(v.id.length >= 13 ? Number(v.id) : Date.now())}`, rightTitle, left: v.text, right: cur ?? '', readOnly: false, path: m.path, allowSaveBack: true, allowRestore: true, restoreVersionId: selId });
     } catch (e) { app.notify(`读取版本失败：${errorMessage(e)}`, 'error'); }
     setBusy(false);
   };
@@ -496,7 +502,10 @@ function DiffDialog({ m, app }: { m: Extract<ModalState, { type: 'diff' }>; app:
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [swapped, setSwapped] = useState(false);
+  const [resetNonce, setResetNonce] = useState(0);
   const readOnly = m.readOnly !== false && !m.allowSaveBack;
+  const mergeEnabled = !readOnly && !swapped;
+  const viewReadOnly = readOnly || swapped;
 
   useEffect(() => {
     const host = hostRef.current; if (!host) return;
@@ -505,7 +514,7 @@ function DiffDialog({ m, app }: { m: Extract<ModalState, { type: 'diff' }>; app:
     const leftText = swapped ? m.right : m.left; const rightText = swapped ? m.left : m.right;
     void createDiffView(host, {
       left: { title: m.leftTitle, text: leftText }, right: { title: m.rightTitle, text: rightText }, mode, collapseUnchanged: collapse,
-      theme: app.S.theme, settings: app.S.settings, readOnly: readOnly,
+      theme: app.S.theme, settings: app.S.settings, readOnly: viewReadOnly, mergeControls: mergeEnabled,
       onStats: (s) => { if (!disposed) setStats(s); },
       onRightChange: () => { if (!disposed) setDirty(true); },
     }).then((d) => {
@@ -513,37 +522,28 @@ function DiffDialog({ m, app }: { m: Extract<ModalState, { type: 'diff' }>; app:
       c = d; ctrlRef.current = d; setLoading(false);
     }).catch((e) => { if (!disposed) { setErr(String(e)); setLoading(false); } });
     return () => { disposed = true; try { c?.destroy(); } catch { /* ignore */ } ctrlRef.current = null; };
-  }, [mode, collapse, swapped, m.left, m.right]);
-
-  const dir = app.S.settings.fontFamily;
-  void dir;
+  }, [mode, collapse, swapped, resetNonce, m.left, m.right, mergeEnabled, viewReadOnly]);
 
   const saveBack = async () => {
     const c = ctrlRef.current; if (!c) return;
     const text = swapped ? c.getLeftText() : c.getRightText();
-    if (m.path) {
-      // write through the API while preserving the doc's encoding/eol if open
-      const d = [...app.S.docs.values()].find((x) => x.path === m.path);
-      if (d) {
-        const ctrl = app.getController(d.key);
-        if (ctrl && !ctrl.destroyed) {
-          await app.restoreVersionToEditor(d, text, 'diff');
-          app.closeModal();
-          app.notify('已把对比结果写回编辑器（尚未保存，Ctrl+S 写入磁盘）', 'success', { timeout: 2600 });
-          void ctrl;
-          return;
+    const targetPath = m.path || m.rightPath || null;
+    let d = targetPath ? [...app.S.docs.values()].find((x) => x.path === targetPath) || null : app.activeDoc();
+    try {
+      if (!d && targetPath) {
+        await app.openDoc(targetPath, { preview: false });
+        d = [...app.S.docs.values()].find((x) => x.path === targetPath) || null;
+        // wait for the editor to mount so the write-back goes through an undoable change
+        for (let i = 0; i < 24 && d && !app.getController(d.key); i++) {
+          await new Promise((r) => window.setTimeout(r, 25));
         }
       }
-      try {
-        const r = await api.write({ path: m.path, text, force: true });
-        app.notify(`已保存（${fmtBytes(r.size)}）`, 'success', { timeout: 2000 });
-        void app.refreshDir(dirname(m.path));
-        app.closeModal();
-      } catch (e) { app.notify(`保存失败：${errorMessage(e)}`, 'error'); }
-    } else {
-      const d = app.activeDoc();
-      if (d) { await app.restoreVersionToEditor(d, text, 'diff'); app.closeModal(); }
-    }
+      if (!d) { app.notify('没有可写回的目标编辑器', 'warn', { timeout: 2000 }); return; }
+      await app.restoreVersionToEditor(d, text, 'diff');
+      const name = d.name;
+      app.closeModal();
+      app.notify(`已把合并结果写回「${name}」编辑器（尚未保存，Ctrl+S 写入磁盘）`, 'success', { timeout: 2800 });
+    } catch (e) { app.notify(`写回编辑器失败：${errorMessage(e)}`, 'error'); }
   };
 
   const copyText = async (which: 'left' | 'right') => {
@@ -560,7 +560,10 @@ function DiffDialog({ m, app }: { m: Extract<ModalState, { type: 'diff' }>; app:
           <span class="diff-stat add" title="新增行">+{stats.added}</span>
           <span class="diff-stat del" title="删除行">−{stats.removed}</span>
           <span class="diff-side-label right">{swapped ? m.leftTitle : m.rightTitle}</span>
+          {mergeEnabled && <span class="diff-merge-hint">{mode === 'split' ? '逐块合并：点击差异块间的 ← 采用左侧' : '逐块合并：点击差异块上的按钮'}</span>}
           <div class="sp" />
+          {mergeEnabled && <button class="vf-btn" disabled={loading} title="把所有差异块替换为左侧内容" onClick={() => { if (ctrlRef.current?.applyAllLeft()) { app.notify('已将左侧所有差异块合并到右侧，可撤销 (Ctrl+Z)', 'success', { timeout: 2000 }); } else { app.notify('没有可合并的差异块', 'info', { timeout: 1400 }); } }}><Icon name="replace" size={13} /> 全部采用左侧</button>}
+          {mergeEnabled && dirty && <button class="vf-btn" disabled={loading} title="重置右侧为初始内容" onClick={() => { setResetNonce((n) => n + 1); setDirty(false); }}><Icon name="refresh" size={13} /> 重置</button>}
           <button class="vf-btn" title="交换左右两侧" onClick={() => { setSwapped((v) => !v); setDirty(false); }}><Icon name="replace" size={13} /> 交换</button>
           <div class="segmented sm">
             <button class={mode === 'split' ? 'on' : ''} onClick={() => setMode('split')}>并排</button>
@@ -580,7 +583,7 @@ function DiffDialog({ m, app }: { m: Extract<ModalState, { type: 'diff' }>; app:
         <button class="vf-btn" onClick={() => void copyText(swapped ? 'right' : 'left')}><Icon name="copy" size={13} /> 复制左侧</button>
         <button class="vf-btn" onClick={() => void copyText(swapped ? 'left' : 'right')}><Icon name="copy" size={13} /> 复制右侧</button>
         <div class="flex1" />
-        {m.allowSaveBack && <button class="vf-btn primary" disabled={!dirty && !m.allowRestore} onClick={() => void saveBack()} title="把右侧内容写回编辑器（不直接覆盖磁盘）">写回编辑器</button>}
+        {m.allowSaveBack && <button class="vf-btn primary" disabled={!dirty && !m.allowRestore} onClick={() => void saveBack()} title="把合并结果写回编辑器（不直接覆盖磁盘，可撤销）">写回编辑器</button>}
         {m.allowRestore && m.restoreVersionId && (
           <button class="vf-btn primary" onClick={async () => {
             const d = [...app.S.docs.values()].find((x) => x.path === m.path);
@@ -690,24 +693,6 @@ function ExternalConflictDialog({ m, app }: { m: Extract<ModalState, { type: 'ex
 }
 
 /* ======================= pickers ======================= */
-const ENCODINGS: { id: string; name: string; desc?: string }[] = [
-  { id: 'auto', name: '自动探测', desc: '按 BOM / UTF-8 / 字符统计启发式识别' },
-  { id: 'utf-8', name: 'UTF-8', desc: '无 BOM' },
-  { id: 'utf-8-bom', name: 'UTF-8 with BOM', desc: '带 BOM（保存时写入 EF BB BF）' },
-  { id: 'utf-16le', name: 'UTF-16 LE', desc: '小端' },
-  { id: 'utf-16be', name: 'UTF-16 BE', desc: '大端' },
-  { id: 'gb18030', name: 'GB18030', desc: '简体中文（超集）' },
-  { id: 'gbk', name: 'GBK', desc: '简体中文（GB2312 超集）' },
-  { id: 'big5', name: 'Big5', desc: '繁体中文' },
-  { id: 'shift_jis', name: 'Shift JIS', desc: '日文' },
-  { id: 'euc-jp', name: 'EUC-JP', desc: '日文' },
-  { id: 'euc-kr', name: 'EUC-KR', desc: '韩文' },
-  { id: 'windows-1252', name: 'Windows-1252', desc: '西欧' },
-  { id: 'iso-8859-1', name: 'ISO-8859-1', desc: '拉丁 1' },
-  { id: 'windows-1251', name: 'Windows-1251', desc: '西里尔' },
-  { id: 'koi8-r', name: 'KOI8-R', desc: '俄文' },
-];
-export { ENCODINGS };
 
 function PickerModal({ m, app }: { m: Extract<ModalState, { type: 'picker' }>; app: AppApi }) {
   const S = app.S;
@@ -875,6 +860,8 @@ export function ModalHost({ app }: { app: AppApi }) {
     case 'encodingError': return <EncodingErrorDialog m={m} app={app} />;
     case 'externalConflict': return <ExternalConflictDialog m={m} app={app} />;
     case 'picker': return <PickerModal m={m} app={app} />;
+    case 'batchRename': return <BatchRenameDialog m={m} app={app} />;
+    case 'batchConvert': return <BatchConvertDialog m={m} app={app} />;
     case 'settings': return <LazySettingsModal m={m} app={app} />;
     case 'themeEditor': return <LazyThemeEditorModal app={app} />;
     default: return null;

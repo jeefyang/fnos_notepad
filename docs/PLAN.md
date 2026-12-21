@@ -1472,3 +1472,26 @@ checkport             = false
   - `frontend/src/components/Dialogs.tsx` 把 `SettingsModal` 与 `ThemeEditorModal` 改为动态 `import()` 懒加载（加载中显示占位弹窗）；`frontend/src/app.tsx` 把对话框宿主 `ModalHost`、命令面板 `Palette`、搜索面板 `SearchPanel` 以及最近文件/颜色主题/图标库/快速设置四个侧栏面板改为通用 `LazyComponent` 按需加载（首次挂载才加载对应 chunk；app 就绪 1.8s 后后台预热对话框 chunk），侧栏默认资源管理器、编辑区等保持同步加载。
   - 构建结果（`npm run build`）：首屏主包 `index-*.js` 约 **858 KB → 783 KB**（gzip 约 269 KB → 256 KB）；拆分出 `Dialogs`（37 KB）、`SettingsModal`（34 KB）、`ThemeEditorModal`（6.4 KB）、`Palette`（7.8 KB）、`SearchPanel`（9.3 KB）、`SidePanels`（12.4 KB）等懒加载 chunk。
 - **验证**：`npx tsc --noEmit` 与 `npm run build` 通过；浏览器实测 `sample.csv`：编辑 apple 行 note 单元格为 `crunchy` 后表格与源码同步更新并显示「未保存」，Ctrl+Z 可撤销回原列结构；添加行/添加列（4 行 × 4 列）→ 删除末尾行 → 删除 name 列后表头/表格/源码（`note,qty,` 等）一致；宽屏双栏模式下源码编辑器实时同步；`sample.md`：3 个任务 checkbox 可点击（首项 `[ ]` → `[x]` 写回源码并标脏）、两个代码块复制按钮点击后捕获到正确代码且按钮显示「已复制」、图片点击打开灯箱且点击图片进入 `zoomed`、Esc 关闭、GitHub 备注/警告提示块与中文标题显示正常、两条脚注引用与底部脚注列表/返回箭头正确渲染；懒加载：颜色主题/最近文件/设置侧栏面板、完整设置弹窗、设置内「主题管理 → 新建自定义主题」弹窗、命令面板均能按需加载并打开；控制台无新增错误（仅有已删除测试目录的 404）。真机行为由用户手动测试。
+
+### 12.19 文件批量操作、JSON/YAML 树形预览、Diff 逐块合并、文本转换工具箱与书签（v0.0.14，2026-12-21）
+
+- **文件批量操作增强**：
+  - 批量重命名：资源管理器多选（`paths.length > 1`）右键菜单新增「批量重命名…（N 项）」，弹窗支持「查找替换」（字面量/忽略大小写/正则 `$1` 捕获）与「模板序号」（`{name}` `{ext}` `{n}`，起始值与补零位数）两种模式，实时预览表（前 300 项）显示原名 → 新名与状态；同批重复、目录已有同名项（按资源树本地校验，且仅「实际会改名」的选中项旧名视为让出）、非法字符/空名均标红并禁用执行。执行采用两阶段改名（先全部改为 `.fnpad-rename-*` 临时名，再改为最终名并同步路径索引/打开标签/选中项），任一步失败则回滚已执行项。
+  - 批量转换编码/换行/BOM：多选右键菜单（含文件时）新增「批量转换编码/换行…（N 个文件）」，弹窗可选目标编码、换行（LF/CRLF/保持）、BOM（仅 UTF-8/UTF-16 有意义，其他编码自动禁用并保持原值）；自动跳过目录、只读/二进制/巨型分页、有未保存修改的文档及无实际变化项；显示逐文件结果表（成功/跳过/失败及原因），已打开的标签同步更新文本、编码/换行/BOM 状态、清除脏标与外部冲突。
+  - 实现位置：新增 `frontend/src/encodings.ts`（从 Dialogs 抽出编码列表，新增 `canonicalEncodingId` 统一 gbk→gb18030、iso-8859-1→windows-1252）、`frontend/src/batchOps.ts`（`computeBatchRename` 纯逻辑与校验）、`frontend/src/components/BatchDialogs.tsx`（两个批量弹窗）；修改 `frontend/src/state.ts`（`openBatchRename`/`openBatchConvert`/`batchRename`/`batchConvertFiles`）、`frontend/src/components/Explorer.tsx`（多选右键菜单）、`frontend/src/commands.ts`（`batchRename`/`batchConvert` 弹窗状态）、`frontend/src/components/Dialogs.tsx`（ModalHost 分派）。
+- **JSON/YAML 树形预览**：
+  - 预览分栏对 `.json`/`.yaml`/`.yml` 文件显示「JSON 树 / YAML 树」：树节点按缩进展开/折叠（可全部展开/全部折叠），每行显示键名、类型徽标（对象/数组/字符串/数字/布尔/null）、容器项数（`{…} N 项` / `[…] N 项`）、字符串值（截断显示），点击行或行号跳转到源码对应行（窄屏预览模式自动切回编辑并聚焦该行）。
+  - 使用 `yaml` 包的 `parseDocument`/`parseAllDocuments` + `LineCounter` 从 AST 取得键/值真实行号；多文档 YAML 以「文档 N」分组；别名解析（`Alias.resolve`）；JSON 先 `JSON.parse` 校验，解析失败显示 `.tree-error` 错误框；解析节点数 > 20000 或嵌套 > 100 层截断提示。
+  - 实现位置：新增 `frontend/src/components/StructuredPreview.tsx`；修改 `frontend/src/components/GroupView.tsx`（`structuredKind` 判定、`MarkdownPane` 渲染优先级 md → structured → CSV、`onGoto` 窄屏切回编辑）、`frontend/src/state.ts`（`togglePreviewPane` 允许 JSON/YAML）。
+- **Diff 差异块逐块合并**：
+  - 文件对比（含历史版本对比、任意两文件对比）视图支持逐块采用：双栏模式下差异块间出现 `←` 按钮（把左侧该块内容合并到右侧），内联（unified）模式下每块上方显示「采用右侧 / 采用左侧」按钮；工具栏显示合并提示与「全部采用左侧」按钮；右侧被合并修改后出现「重置」按钮可恢复初始状态。
+  - 「写回编辑器」改为调用 `restoreVersionToEditor` 以最小变化写入目标文档（`userEvent:'input'`，保留 CodeMirror 撤销栈；目标文件未打开时先 `openDoc` 并等待控制器挂载），因此合并写回后可在编辑器内 Ctrl+Z 撤销；交换左右时两侧只读且禁用合并控件；对比只读场景（历史版本 / 剪贴板）不显示合并按钮。
+  - 实现位置：修改 `frontend/src/editor/diff.ts`（`mergeControls` 选项、`revertControls` + `renderRevertControl`、unified `mergeControls` 中文按钮、`applyAllLeft`、`isMergeEnabled`、统计对 unified 读取 `getOriginalDoc`）、`frontend/src/components/Dialogs.tsx`（`DiffDialog` 合并提示/全部采用左侧/重置/写回编辑器流程、`HistoryDialog` 写回目标）、`frontend/src/state.ts`（`compareFiles` 可编辑写回 `rightPath`、`restoreVersionToEditor` 可撤销改造）、`frontend/src/commands.ts`（`DiffSpec.rightPath`）。
+- **文本转换工具箱**：
+  - 命令面板与右键「文本转换」子菜单新增 15 条命令：Base64 编码/解码、URL 编码/解码（`encodeURIComponent`/`decodeURIComponent`）、JSON 字符串转义/反转义、JSON→YAML、YAML→JSON、时间戳→日期、日期→时间戳、插入当前时间戳、插入当前日期时间、插入 UUID、SHA-1、SHA-256。选区非空时作用于各选区，否则作用于全文；插入类命令在光标/选区处插入；解码/解析失败给出提示不变更文本；选区/全文转换后可在编辑器内撤销；异步转换（JSON↔YAML）前校验文档期间未被修改。
+  - 哈希算法为纯 JS 实现（不依赖 WebCrypto/安全上下文），已验证 SHA-1/SHA-256 输出与 WebCrypto 一致；JSON↔YAML 动态 `import('yaml')`。
+  - 实现位置：新增 `frontend/src/textTools.ts`；修改 `frontend/src/editor/controller.ts`（`replaceSelectionsOrAll`/`replaceSelectionsOrAllAsync`/`insertAtSelections`）、`frontend/src/keys.ts`（「转换」分类 15 条命令）、`frontend/src/state.ts`（`tool.*` 命令处理与右键子菜单）。
+- **编辑器书签 / 行标记**：
+  - 可在任意行切换书签（Ctrl+Alt+B，行号槽显示强调色条、整行淡色底纹、概览标尺显示刻度）；Ctrl+F2 / Ctrl+Shift+F2 循环跳到下一个/上一个书签并滚动居中；清除全书签；命令面板与右键「书签」子菜单提供同款命令。书签位置随编辑事务映射（插入/删除行后保持跟随），文档切换时按文档独立保存。
+  - 实现位置：新增 `frontend/src/editor/bookmarks.ts`（StateField + gutterLineClass + 行装饰计算）；修改 `frontend/src/editor/setup.ts`（加入书签扩展与概览标尺刻度）、`frontend/src/editor/controller.ts`（切换/列表/清除/跳转）、`frontend/src/keys.ts`（「书签」分类 4 条命令）、`frontend/src/state.ts`（`bookmark.*` 命令与右键子菜单）。
+- **验证**：`npx tsc --noEmit` 与 `npm run build` 通过；浏览器实测：① 批量重命名查找替换/模板序号预览与冲突禁用、执行后磁盘/树/选中项一致、toast 汇总；批量转换 GB18030+CRLF、UTF-8 BOM+LF（含已打开标签状态同步、二进制跳过、结果表）；② `sample.json` 树头/展开折叠/点击跳转源码行、`sample.yaml` 多文档与行号、`bad.json` 错误框；③ Diff 双栏 `←` 与内联「采用右侧/采用左侧」逐块合并、统计更新、重置、全部采用左侧并写回编辑器后 Ctrl+Z 可撤销；④ 文本工具 Base64/URL/JSON 转义 round-trip、时间戳/日期互转、UUID/时间插入、SHA-1/SHA-256 与 WebCrypto 一致、JSON↔YAML 互转；⑤ 书签切换/行装饰/概览刻度、下一个/上一个循环跳转、移除与清除全书签；控制台无新增错误。真机行为由用户手动测试。

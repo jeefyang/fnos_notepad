@@ -46,6 +46,8 @@ export interface DiffController {
   getLeftText: () => string;
   isModified: () => boolean;
   markClean: () => void;
+  applyAllLeft: () => boolean;
+  isMergeEnabled: () => boolean;
 }
 
 export interface DiffStats { added: number; removed: number; }
@@ -58,12 +60,16 @@ export async function createDiffView(host: HTMLElement, opts: {
   theme: ThemeDefinition;
   settings: Settings;
   readOnly: boolean;
+  mergeControls?: boolean;
   onStats?: (s: DiffStats) => void;
   onRightChange?: () => void;
 }): Promise<DiffController> {
   const merge: any = await import('@codemirror/merge');
   const { MergeView, unifiedMergeView, goToNextChunk, goToPreviousChunk } = merge;
+  const mergeOn = opts.mergeControls ?? !opts.readOnly;
   host.innerHTML = '';
+  host.classList.toggle('diff-merge-enabled', mergeOn);
+  host.classList.toggle('diff-unified', opts.mode === 'unified');
   const statsEl = document.createElement('span');
   void statsEl;
   let leftView: EditorView | null = null;
@@ -71,11 +77,20 @@ export async function createDiffView(host: HTMLElement, opts: {
   let mv: any = null;
   let rightText = opts.right.text;
   let leftText = opts.left.text;
+  let statsTimer = 0;
+  const scheduleStats = () => {
+    if (statsTimer) return;
+    statsTimer = window.setTimeout(() => { statsTimer = 0; computeStats(); }, 90);
+  };
 
   const computeStats = () => {
     try {
-      const a = leftView ? leftView.state.doc : EditorState.create({ doc: leftText }).doc;
-      const b = rightView ? rightView.state.doc : EditorState.create({ doc: rightText }).doc;
+      let a: any = leftView ? leftView.state.doc : null;
+      if (!a && rightView) {
+        try { a = merge.getOriginalDoc ? merge.getOriginalDoc(rightView.state) : null; } catch { a = null; }
+      }
+      if (!a) a = EditorState.create({ doc: leftText }).doc;
+      const b: any = rightView ? rightView.state.doc : EditorState.create({ doc: rightText }).doc;
       const chunks = merge.presentableDiff(a.toString(), b.toString(), { timeout: 800 });
       const aLines = new Set<number>();
       const bLines = new Set<number>();
@@ -107,11 +122,19 @@ export async function createDiffView(host: HTMLElement, opts: {
         ...sideExtensions(opts.theme, opts.settings, opts.readOnly),
         unifiedMergeView({
           original: opts.left.text,
-          mergeControls: !opts.readOnly,
+          mergeControls: mergeOn ? (type: 'accept' | 'reject', action: (e: MouseEvent) => void) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'diff-merge-btn ' + (type === 'accept' ? 'accept' : 'reject');
+            btn.textContent = type === 'accept' ? '采用右侧' : '采用左侧';
+            btn.title = type === 'accept' ? '采用右侧内容（保留当前差异块）' : '采用左侧内容（替换当前差异块）';
+            btn.addEventListener('mousedown', (e) => action(e));
+            return btn;
+          } : false,
           collapseUnchanged: opts.collapseUnchanged ? { margin: 3, minSize: 4 } : undefined,
         }),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged) { rightText = u.state.doc.toString(); opts.onRightChange?.(); }
+          if (u.docChanged) { rightText = u.state.doc.toString(); opts.onRightChange?.(); scheduleStats(); }
         }),
       ],
     });
@@ -126,13 +149,23 @@ export async function createDiffView(host: HTMLElement, opts: {
         extensions: [
           ...sideExtensions(opts.theme, opts.settings, opts.readOnly),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) { rightText = u.state.doc.toString(); opts.onRightChange?.(); }
+            if (u.docChanged) { rightText = u.state.doc.toString(); opts.onRightChange?.(); scheduleStats(); }
           }),
         ],
       },
       parent: host,
       highlightChanges: true,
       gutter: true,
+      revertControls: mergeOn ? 'a-to-b' : undefined,
+      renderRevertControl: mergeOn ? () => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'diff-merge-btn';
+        btn.textContent = '←';
+        btn.title = '采用左侧内容（合并到右侧）';
+        btn.setAttribute('aria-label', '采用左侧内容');
+        return btn;
+      } : undefined,
       collapseUnchanged: opts.collapseUnchanged ? { margin: 3, minSize: 4 } : undefined,
       diffConfig: { timeout: 1000 },
     });
@@ -144,9 +177,41 @@ export async function createDiffView(host: HTMLElement, opts: {
     computeStats();
   }
 
+  const applyAllLeft = (): boolean => {
+    if (!rightView) return false;
+    let chunks: any[] = [];
+    try {
+      const info = merge.getChunks ? merge.getChunks(rightView.state) : null;
+      chunks = info?.chunks || mv?.chunks || [];
+    } catch { chunks = mv?.chunks || []; }
+    if (!chunks.length) return false;
+    let leftDoc: any;
+    try {
+      leftDoc = leftView ? leftView.state.doc : (merge.getOriginalDoc ? merge.getOriginalDoc(rightView.state) : null);
+    } catch { leftDoc = null; }
+    if (!leftDoc) {
+      const lead = opts.left.text;
+      leftDoc = { sliceString: (from: number, to: number) => lead.slice(from, to), length: lead.length };
+    }
+    const rightDoc = rightView.state.doc;
+    const changes: { from: number; to: number; insert: string }[] = [];
+    for (const chunk of chunks) {
+      const fromA = Math.max(0, Math.min(leftDoc.length, chunk.fromA));
+      const toA = Math.max(fromA, Math.min(leftDoc.length, chunk.toA - 1));
+      let insert = leftDoc.sliceString(fromA, toA);
+      if (chunk.fromA !== chunk.toA && chunk.toB <= rightDoc.length) insert += '\n';
+      changes.push({ from: chunk.fromB, to: Math.min(rightDoc.length, chunk.toB), insert });
+    }
+    if (!changes.length) return false;
+    rightView.dispatch({ changes, userEvent: 'revert' });
+    return true;
+  };
+
   return {
     destroy: () => {
+      if (statsTimer) { window.clearTimeout(statsTimer); statsTimer = 0; }
       try { if (mv) mv.destroy(); else rightView?.destroy(); } catch { /* ignore */ }
+      host.classList.remove('diff-merge-enabled', 'diff-unified');
       host.innerHTML = '';
     },
     applyTheme: (theme, settings) => {
@@ -169,6 +234,8 @@ export async function createDiffView(host: HTMLElement, opts: {
     getLeftText: () => (leftView ? leftView.state.doc.toString() : leftText),
     isModified: () => (rightView ? rightView.state.doc.toString() !== opts.right.text : false),
     markClean: () => { opts.right.text = rightView ? rightView.state.doc.toString() : rightText; },
+    applyAllLeft,
+    isMergeEnabled: () => mergeOn && !!rightView && !opts.readOnly,
   };
 }
 

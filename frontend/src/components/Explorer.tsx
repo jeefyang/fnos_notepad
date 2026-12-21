@@ -337,12 +337,19 @@ export function Explorer({ app }: { app: AppApi }) {
       items.push({ separator: true });
     }
     if (paths.length) {
+      const kindOf = (p: string) => rows.find((x) => x.path === p || x.chain.some((c) => c.path === p))?.isDir;
+      const fileSel = paths.filter((p) => kindOf(p) !== true);
       items.push(
         { label: '复制', shortcut: 'Ctrl+C', onClick: () => app.copyEntries(paths, false) },
         { label: '剪切', shortcut: 'Ctrl+X', onClick: () => app.copyEntries(paths, true) },
       );
       if (row) items.push({ label: '复制到…', onClick: () => void app.moveEntriesTo(paths, dir, true) });
       items.push({ separator: true });
+      if (paths.length > 1) {
+        items.push({ label: `批量重命名…（${paths.length} 项）`, onClick: () => app.openBatchRename(paths) });
+        if (fileSel.length) items.push({ label: `批量转换编码/换行…（${fileSel.length} 个文件）`, onClick: () => app.openBatchConvert(fileSel) });
+        items.push({ separator: true });
+      }
       items.push({ label: '重命名…', shortcut: 'F2', disabled: paths.length !== 1, onClick: () => app.renameEntry(paths[0]) });
       items.push({ label: '删除', shortcut: 'Delete', danger: true, onClick: () => void app.deleteEntries(paths) });
       if (row && !row.isDir) items.push({ separator: true }, { label: '下载', onClick: () => app.downloadPath(row.path) });

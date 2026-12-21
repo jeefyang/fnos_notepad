@@ -20,6 +20,7 @@ import type { ThemeDefinition } from '../themes';
 import { commentTokensFor, type LangInfo } from './languages';
 import { stickyHighlightStyle, stickyScrollPlugin } from './sticky';
 import { logEnhancements, logFilterEnhancements } from './log';
+import { bookmarkExtensions, bookmarkField } from './bookmarks';
 import type { Settings } from '../types';
 
 /* ---------- highlight style builder from theme ---------- */
@@ -309,7 +310,9 @@ class OverviewRuler {
   update(u: ViewUpdate) {
     const oldHi = u.startState.field(searchHighlightField, false);
     const newHi = u.state.field(searchHighlightField, false);
-    if (u.docChanged || oldHi !== newHi || u.transactions.some((tr) => tr.effects.length)) this.render();
+    const oldBm = u.startState.field(bookmarkField, false);
+    const newBm = u.state.field(bookmarkField, false);
+    if (u.docChanged || oldHi !== newHi || oldBm !== newBm || u.transactions.some((tr) => tr.effects.length)) this.render();
     if (u.geometryChanged || u.docChanged || u.viewportChanged) this.view.requestMeasure({ read: () => { this.updateThumb(); } });
   }
   private render(): void {
@@ -333,6 +336,13 @@ class OverviewRuler {
       el.style.top = `${(Math.min(from, len) / len) * 100}%`;
       frag.appendChild(el);
     });
+    const bookmarks = state.field(bookmarkField, false) || [];
+    for (const p of bookmarks) {
+      const el = document.createElement('div');
+      el.className = 'cm-or-mark cm-or-bookmark';
+      el.style.top = `${(Math.min(p, len) / len) * 100}%`;
+      frag.appendChild(el);
+    }
     this.marks.replaceChildren(frag);
   }
   private updateThumb(): void {
@@ -569,6 +579,7 @@ export function buildEditorExtensions(p: {
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap]),
     searchHighlightField,
     searchHighlightPlugin,
+    ...bookmarkExtensions(),
     ...logFilterEnhancements(),
     comps.theme.of(buildThemeCompartment(p.theme, settings.fontSize, settings.lineHeight, settings.fontFamily)),
     comps.attrs.of(buildEditorAttrs(settings)),

@@ -15,6 +15,8 @@ import { imageExtForFile, pastedImageName, encodeMarkdownPath } from './editor/p
 import { setIconTheme, preloadIconTheme } from './icons';
 import { emit } from './bus';
 import { keyEventToString, normalizeKeyString, COMMANDS } from './keys';
+import { canonicalEncodingId } from './encodings';
+import { base64Encode, base64Decode, urlEncode, urlDecode, jsonEscape, jsonUnescape, timestampToDate, dateToTimestamp, sha1Hex, sha256Hex, makeUuid, formatLocalDateTime, jsonToYaml, yamlToJson } from './textTools';
 import { uid, basename, dirname, joinPath, isInside, relativePath, naturalCompare, fmtBytes, matchFilter } from './util';
 import type {
   ModalState, PickerKind, SearchState, NavEntry, ToastItem, DiffSpec, OpenDocOptions, SearchFileResult, SearchHitResult,
@@ -1873,8 +1875,9 @@ export function useApp() {
     const g = groupById(groupId || S.activeGroup); if (!g) return;
     const t = g.tabs[g.activeTab];
     const d = t && !t.diff ? S.docs.get(docKeyOfTab(t)) : null;
-    const langId = d ? langForDoc(d).id : '';
-    const canPreview = !!d && !d.binary && !d.image && d.largeMode === 'normal' && (langId === 'markdown' || langId === 'csv' || langId === 'tsv');
+    const lang = d ? langForDoc(d) : null;
+    const langId = lang?.id || '';
+    const canPreview = !!d && !d.binary && !d.image && d.largeMode === 'normal' && (langId === 'markdown' || langId === 'csv' || langId === 'tsv' || lang?.format === 'json' || lang?.format === 'yaml');
     if (!canPreview) { notify('当前文件不支持预览分栏', 'warn', { timeout: 1800 }); return; }
     g.preview.enabled = !g.preview.enabled;
     force(); scheduleSessionSave();
@@ -1921,11 +1924,22 @@ export function useApp() {
     const c = ce && !ce.ctrl.destroyed ? ce.ctrl : null;
     // snapshot current editor content as version first (if dirty)
     try { if (d.path) await apiClient.versionSnapshot(d.path, c ? c.getText() : d.text); } catch { /* ignore */ }
+    if (d.readonly && !d.untitled) { notify('当前文件为只读，无法写入编辑器', 'warn', { timeout: 1800 }); return; }
+    if (d.binary || d.image || d.largeMode === 'giant') { notify('当前文件不支持写入编辑器', 'warn', { timeout: 1800 }); return; }
     if (c) {
-      c.setText(text, { markClean: false });
-      d.text = text; d.dirty = text !== d.savedText;
+      const old = c.getText();
+      if (old !== text) {
+        // minimal replacement keeps the editor undo history intact
+        let start = 0;
+        const min = Math.min(old.length, text.length);
+        while (start < min && old.charCodeAt(start) === text.charCodeAt(start)) start++;
+        let oldEnd = old.length, newEnd = text.length;
+        while (oldEnd > start && newEnd > start && old.charCodeAt(oldEnd - 1) === text.charCodeAt(newEnd - 1)) { oldEnd--; newEnd--; }
+        c.view.dispatch({ changes: { from: start, to: oldEnd, insert: text.slice(start, newEnd) }, userEvent: 'input' });
+      }
+      d.text = c.getText();
       recomputeDirty(d, c);
-    } else { d.text = text; d.dirty = true; }
+    } else { d.text = text; d.dirty = text !== d.savedText; }
     c?.setScrollTop(0);
     void versionId;
     S.saveState = d.dirty ? 'unsaved' : 'saved';
@@ -2111,6 +2125,163 @@ export function useApp() {
     if (!path) return;
     S.inlineEdit = { mode: 'rename', path, value: basename(path) };
     force();
+  };
+
+  const openBatchRename = (paths: string[]) => {
+    const list = paths.filter(Boolean);
+    if (!list.length) { notify('请先选择要重命名的文件或文件夹', 'info', { timeout: 1600 }); return; }
+    openModal({ type: 'batchRename', paths: list });
+  };
+
+  const openBatchConvert = (paths: string[]) => {
+    const list = paths.filter(Boolean);
+    if (!list.length) { notify('请先选择要转换的文本文件', 'info', { timeout: 1600 }); return; }
+    openModal({ type: 'batchConvert', paths: list });
+  };
+
+  const batchRename = async (items: { from: string; toName: string }[]): Promise<{ renamed: number; errors: string[] }> => {
+    const errors: string[] = [];
+    const dirs = new Set<string>();
+    const tag = '.fnpad-rename-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    const staged: { orig: string; tmp: string; to: string; dir: string }[] = [];
+    let seq = 0;
+    // phase 1: move every source to a temporary name so swaps/cycles cannot collide
+    for (const it of items) {
+      const dir = dirname(it.from);
+      const tmpName = `${tag}-${seq++}`;
+      try {
+        const r = await apiClient.rename(it.from, tmpName);
+        staged.push({ orig: it.from, tmp: r.path || joinPath(dir, tmpName), to: joinPath(dir, it.toName), dir });
+        dirs.add(dir);
+      } catch (e) { errors.push(`${basename(it.from)}：${errorMessage(e)}`); }
+    }
+    const succeeded: { orig: string; to: string }[] = [];
+    // phase 2: move temporaries to their final names
+    for (const st of staged) {
+      try {
+        const r = await apiClient.rename(st.tmp, basename(st.to));
+        const finalPath = r.path || st.to;
+        updatePathsAfterMove(st.orig, finalPath);
+        succeeded.push({ orig: st.orig, to: finalPath });
+        dirs.add(dirname(finalPath));
+      } catch (e) {
+        errors.push(`${basename(st.orig)} → ${basename(st.to)}：${errorMessage(e)}`);
+        try { await apiClient.rename(st.tmp, basename(st.orig)); }
+        catch { errors.push(`${basename(st.orig)} 回滚失败，临时文件保留为 ${basename(st.tmp)}`); }
+      }
+    }
+    for (const dir of dirs) await refreshDir(dir);
+    if (succeeded.length) {
+      S.treeSelected = new Set(succeeded.map((s) => s.to));
+      S.treeAnchor = succeeded[succeeded.length - 1].to;
+    }
+    S.treeTick++; force();
+    return { renamed: succeeded.length, errors };
+  };
+
+  const fmtConvertFormat = (enc: string, bom: boolean, eol: Eol): string =>
+    `${encodingLabel(enc, enc)}${bom ? ' + BOM' : ''} · ${eol.toUpperCase()}`;
+
+  const batchConvertFiles = async (
+    paths: string[],
+    opts: import('./batchOps').BatchConvertOpts,
+    onProgress?: (done: number, total: number, item: import('./batchOps').BatchConvertItem) => void,
+  ): Promise<import('./batchOps').BatchConvertItem[]> => {
+    const results: import('./batchOps').BatchConvertItem[] = [];
+    const dirs = new Set<string>();
+    let done = 0;
+    const push = (item: import('./batchOps').BatchConvertItem) => {
+      results.push(item); done++;
+      onProgress?.(done, paths.length, item);
+    };
+    for (const p of paths) {
+      const name = basename(p);
+      const open = [...S.docs.values()].find((d) => d.path === p) || null;
+      try {
+        const st = await apiClient.stat(p);
+        if (st.exists && st.isDir) {
+          push({ path: p, name, status: 'skipped', message: '目录（仅转换文本文件）' });
+          continue;
+        }
+        const ce = open ? controllers.get(open.key) : undefined;
+        const ctrl = ce && !ce.ctrl.destroyed ? ce.ctrl : null;
+        if (open) {
+          if (open.binary || open.image || open.largeMode === 'giant') {
+            push({ path: p, name, status: 'skipped', message: '二进制或只读分页文件' });
+            continue;
+          }
+          if (open.readonly) {
+            push({ path: p, name, status: 'skipped', message: '只读文件，无法写入' });
+            continue;
+          }
+          if (open.dirty || (ctrl && ctrl.isDirtyAgainstSaved())) {
+            push({ path: p, name, status: 'skipped', message: '文件有未保存修改，请先保存后再转换' });
+            continue;
+          }
+        }
+        const r = await apiClient.read(p, open?.encodingManual ? open.encoding : undefined);
+        if (r.binary || r.image || r.text === null || r.text === undefined) {
+          push({ path: p, name, status: 'skipped', message: '非文本或二进制文件' });
+          continue;
+        }
+        const curEnc = canonicalEncodingId(r.encoding || 'utf-8');
+        const curBom = !!r.bom;
+        const curEol = (r.eol || 'lf') as Eol;
+        const rawTarget = opts.encoding || r.encoding || 'utf-8';
+        const targetEnc = canonicalEncodingId(rawTarget) || curEnc;
+        const rawWasBom = String(rawTarget).toLowerCase() === 'utf-8-bom';
+        const bomSupported = targetEnc === 'utf-8' || targetEnc === 'utf-16le' || targetEnc === 'utf-16be';
+        let targetBom: boolean;
+        if (targetEnc === 'utf-16le' || targetEnc === 'utf-16be') targetBom = true;
+        else if (!bomSupported) targetBom = false;
+        else if (opts.bom === 'yes') targetBom = true;
+        else if (opts.bom === 'no') targetBom = false;
+        else targetBom = rawWasBom ? true : curBom;
+        const targetEol = (opts.eol || curEol) as Eol;
+        if (targetEnc === curEnc && targetBom === curBom && targetEol === curEol) {
+          push({ path: p, name, status: 'skipped', message: '已是目标格式' });
+          continue;
+        }
+        const sourceText = ctrl ? ctrl.getText() : (r.text ?? '');
+        const w = await apiClient.write({
+          path: p, text: sourceText, encoding: targetEnc, bom: targetBom, eol: targetEol,
+          expectedMtimeMs: r.mtimeMs, force: false,
+          historyKeep: S.settings.historyKeep, historyMaxBytes: S.settings.historyMaxBytes,
+        });
+        const finalEnc = canonicalEncodingId(w.encoding || targetEnc) || targetEnc;
+        const finalEol = (w.eol || targetEol) as Eol;
+        if (open) {
+          if (open.externalConflict?.toastId !== undefined) closeToast(open.externalConflict.toastId);
+          open.externalConflict = null;
+          open.encoding = finalEnc; open.encodingName = finalEnc; open.encodingManual = true;
+          open.bom = targetBom; open.bomManual = true;
+          open.eol = finalEol; open.eolManual = true; open.originalEol = finalEol;
+          open.mtimeMs = w.mtimeMs; open.size = w.size;
+          open.text = sourceText; open.savedText = sourceText; open.missing = false;
+          for (const g of S.groups) for (const t of g.tabs) {
+            if (t.diff) continue;
+            if (docKeyOfTab(t) === open.key) {
+              t.encoding = finalEnc; t.bom = targetBom; t.eol = finalEol; t.encodingManual = true; t.eolManual = true;
+            }
+          }
+          if (ctrl) { ctrl.markSaved(); recomputeDirty(open, ctrl); ctrl.view.dispatch({}); }
+          open.dirty = false;
+        }
+        dirs.add(dirname(p));
+        push({
+          path: p, name, status: 'ok',
+          message: `${fmtConvertFormat(curEnc, curBom, curEol)} → ${fmtConvertFormat(finalEnc, targetBom, finalEol)}`,
+        });
+      } catch (e) {
+        push({ path: p, name, status: 'failed', message: errorMessage(e) });
+      }
+    }
+    for (const dir of dirs) await refreshDir(dir, { silent: true });
+    S.treeTick++;
+    const ad = activeDoc();
+    S.saveState = ad?.dirty ? 'unsaved' : S.saveState;
+    force();
+    return results;
   };
 
   const updatePathsAfterMove = (oldPath: string, newPath: string) => {
@@ -3196,7 +3367,7 @@ export function useApp() {
       if (left === right) { notify('两个文件内容完全一致，没有差异', 'info', { timeout: 2000 }); return; }
       openDiffModal({
         title: `${basename(pathA)} ↔ ${basename(pathB)}`, leftTitle: basename(pathA), rightTitle: basename(pathB),
-        left, right, readOnly: true,
+        left, right, readOnly: false, allowSaveBack: true, rightPath: pathB,
       });
     } catch (e) { notify(`读取文件失败：${errorMessage(e)}`, 'error'); }
   };
@@ -3617,6 +3788,69 @@ export function useApp() {
     'view.splitRight', 'pref.settings', 'pref.theme', 'view.restoreClosed', 'edit.findNext', 'edit.findPrev', 'view.search', 'view.replaceGlobal', 'view.explorer', 'pref.language', 'pref.encoding',
   ]);
 
+  /* ======================= text tools ======================= */
+
+  const copyPlainText = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
+    } catch { /* fall through */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch { return false; }
+  };
+
+  const textToolTarget = () => {
+    const d = activeDoc();
+    const ce = activeController();
+    const c = ce && !ce.ctrl.destroyed ? ce.ctrl : null;
+    return { d, c };
+  };
+
+  const notifyToolResult = (res: { ok: boolean; error?: string; changed: boolean }, label: string) => {
+    if (!res.ok) { notify(`${label}失败：${res.error || '输入无效'}`, 'error', { timeout: 3000 }); return; }
+    if (!res.changed) { notify(`${label}：内容无变化`, 'info', { timeout: 1400 }); return; }
+    notify(`${label}完成`, 'success', { timeout: 1400 });
+  };
+
+  const runTextTool = (fn: (text: string) => string, label: string) => {
+    const { d, c } = textToolTarget();
+    if (!d || !c) { notify('没有打开的文本文件', 'info', { timeout: 1600 }); return; }
+    if (d.readonly || d.binary || d.image || d.largeMode === 'giant') { notify('当前文件无法修改', 'warn', { timeout: 1800 }); return; }
+    notifyToolResult(c.replaceSelectionsOrAll(fn), label);
+  };
+
+  const runAsyncTextTool = async (fn: (text: string) => Promise<string>, label: string) => {
+    const { d, c } = textToolTarget();
+    if (!d || !c) { notify('没有打开的文本文件', 'info', { timeout: 1600 }); return; }
+    if (d.readonly || d.binary || d.image || d.largeMode === 'giant') { notify('当前文件无法修改', 'warn', { timeout: 1800 }); return; }
+    notifyToolResult(await c.replaceSelectionsOrAllAsync(fn), label);
+  };
+
+  const runHashTool = async (alg: 'sha1' | 'sha256') => {
+    const { d, c } = textToolTarget();
+    if (!d || !c) { notify('没有打开的文本文件', 'info', { timeout: 1600 }); return; }
+    if (d.binary || d.image || d.largeMode === 'giant') { notify('当前文件不支持计算哈希', 'warn', { timeout: 1800 }); return; }
+    const { text, selected } = c.selectedOrAllText();
+    if (!text) { notify('没有可计算的内容', 'info', { timeout: 1400 }); return; }
+    const label = alg === 'sha1' ? 'SHA-1' : 'SHA-256';
+    const hex = alg === 'sha1' ? sha1Hex(text) : sha256Hex(text);
+    const copied = await copyPlainText(hex);
+    notify(`${label} 哈希（${selected ? '选区' : '全文'}）${copied ? '已复制' : '生成（复制失败）'}`, copied ? 'success' : 'warn', { detail: hex, timeout: 6000 });
+  };
+
+  const runInsertTool = (make: (index: number) => string, label: string) => {
+    const { d, c } = textToolTarget();
+    if (!d || !c) { notify('没有打开的文本文件', 'info', { timeout: 1600 }); return; }
+    if (d.readonly || d.binary || d.image || d.largeMode === 'giant') { notify('当前文件无法修改', 'warn', { timeout: 1800 }); return; }
+    if (!c.insertAtSelections(make)) { notify(`${label}失败`, 'error', { timeout: 1800 }); return; }
+    notify(label, 'success', { timeout: 1400 });
+  };
+
   /* ======================= command dispatch ======================= */
 
   const runCommand = (id: string): void => {
@@ -3670,6 +3904,35 @@ export function useApp() {
       case 'edit.convertToTabs': if (c && d) { c.convertIndentation(false, d.tabSize); d.indentManual = true; notify('已转换为制表符缩进', 'info', { timeout: 1600 }); } break;
       case 'edit.selectAllMatches': findSelectAll(); break;
       case 'edit.addNextMatch': c?.addNextMatch(); break;
+      case 'tool.base64Encode': runTextTool(base64Encode, 'Base64 编码'); break;
+      case 'tool.base64Decode': runTextTool(base64Decode, 'Base64 解码'); break;
+      case 'tool.urlEncode': runTextTool(urlEncode, 'URL 编码'); break;
+      case 'tool.urlDecode': runTextTool(urlDecode, 'URL 解码'); break;
+      case 'tool.jsonEscape': runTextTool(jsonEscape, 'JSON 字符串转义'); break;
+      case 'tool.jsonUnescape': runTextTool(jsonUnescape, 'JSON 字符串反转义'); break;
+      case 'tool.jsonToYaml': void runAsyncTextTool(jsonToYaml, 'JSON 转换为 YAML'); break;
+      case 'tool.yamlToJson': void runAsyncTextTool(yamlToJson, 'YAML 转换为 JSON'); break;
+      case 'tool.timestampToDate': runTextTool(timestampToDate, '时间戳转换为日期时间'); break;
+      case 'tool.dateToTimestamp': runTextTool(dateToTimestamp, '日期时间转换为时间戳'); break;
+      case 'tool.insertTimestamp': runInsertTool(() => String(Math.floor(Date.now() / 1000)), '已插入当前 Unix 时间戳'); break;
+      case 'tool.insertDateTime': runInsertTool(() => formatLocalDateTime(Date.now()), '已插入当前日期时间'); break;
+      case 'tool.insertUuid': runInsertTool(() => makeUuid(), '已插入 UUID'); break;
+      case 'tool.hashSha1': void runHashTool('sha1'); break;
+      case 'tool.hashSha256': void runHashTool('sha256'); break;
+      case 'bookmark.toggle': {
+        const r = c?.toggleBookmark();
+        if (r) notify(r.added ? `已添加书签（第 ${r.line} 行）` : `已移除书签（第 ${r.line} 行）`, 'info', { timeout: 1400 });
+        else notify('没有打开的文件', 'info', { timeout: 1400 });
+        break;
+      }
+      case 'bookmark.next': if (!c || !c.gotoBookmark(1)) notify('没有书签', 'info', { timeout: 1400 }); break;
+      case 'bookmark.prev': if (!c || !c.gotoBookmark(-1)) notify('没有书签', 'info', { timeout: 1400 }); break;
+      case 'bookmark.clear': {
+        if (!c) { notify('没有打开的文件', 'info', { timeout: 1400 }); break; }
+        if (c.clearBookmarks()) notify('已清除所有书签', 'info', { timeout: 1400 });
+        else notify('没有书签', 'info', { timeout: 1400 });
+        break;
+      }
       case 'edit.moveLineUp': c?.execKey('Alt-ArrowUp'); break;
       case 'edit.moveLineDown': c?.execKey('Alt-ArrowDown'); break;
       case 'edit.copyLineUp': c?.execKey('Shift-Alt-ArrowUp'); break;
@@ -3776,7 +4039,34 @@ export function useApp() {
       { label: '切换行注释', shortcut: 'Ctrl+/', onClick: () => runCommand('edit.toggleLineComment') },
       { label: '切换块注释', shortcut: 'Shift+Alt+A', onClick: () => runCommand('edit.toggleBlockComment') },
       { label: '格式化文档', shortcut: 'Shift+Alt+F', onClick: () => void formatActive(false), disabled: !langForDoc(d).format },
+      { label: '文本转换', submenu: [
+        { label: 'Base64 编码', onClick: () => runCommand('tool.base64Encode') },
+        { label: 'Base64 解码', onClick: () => runCommand('tool.base64Decode') },
+        { label: 'URL 编码', onClick: () => runCommand('tool.urlEncode') },
+        { label: 'URL 解码', onClick: () => runCommand('tool.urlDecode') },
+        { separator: true },
+        { label: '转义为 JSON 字符串', onClick: () => runCommand('tool.jsonEscape') },
+        { label: '反转义 JSON 字符串', onClick: () => runCommand('tool.jsonUnescape') },
+        { label: 'JSON → YAML', onClick: () => runCommand('tool.jsonToYaml') },
+        { label: 'YAML → JSON', onClick: () => runCommand('tool.yamlToJson') },
+        { separator: true },
+        { label: '时间戳 → 日期时间', onClick: () => runCommand('tool.timestampToDate') },
+        { label: '日期时间 → 时间戳', onClick: () => runCommand('tool.dateToTimestamp') },
+        { label: '插入当前时间戳', onClick: () => runCommand('tool.insertTimestamp') },
+        { label: '插入当前日期时间', onClick: () => runCommand('tool.insertDateTime') },
+        { label: '插入 UUID', onClick: () => runCommand('tool.insertUuid') },
+        { separator: true },
+        { label: '计算 SHA-1 并复制', onClick: () => runCommand('tool.hashSha1') },
+        { label: '计算 SHA-256 并复制', onClick: () => runCommand('tool.hashSha256') },
+      ] },
       { separator: true },
+      { label: '书签', submenu: [
+        { label: '切换行书签', shortcut: 'Ctrl+Alt+B', onClick: () => runCommand('bookmark.toggle') },
+        { label: '下一个书签', shortcut: 'Ctrl+F2', onClick: () => runCommand('bookmark.next') },
+        { label: '上一个书签', shortcut: 'Ctrl+Shift+F2', onClick: () => runCommand('bookmark.prev') },
+        { separator: true },
+        { label: '清除所有书签', onClick: () => runCommand('bookmark.clear') },
+      ] },
       { label: '命令面板…', shortcut: 'Ctrl+Shift+P', onClick: () => openPalette('commands') },
       { label: '转到行/列…', shortcut: 'Ctrl+G', onClick: () => openModal({ type: 'gotoLine', groupId: S.activeGroup }) },
       { separator: true },
@@ -3798,7 +4088,7 @@ export function useApp() {
     saveDoc, saveAll, openSaveAsForDoc, reloadTabFromDisk, reloadTabFromDiskAny, replaceDocText, compareWithDisk, compareWithDiskForDoc, compareFiles, compareWithClipboard, openDiffModal, confirmLargeDiff, restoreVersionToEditor,
     setEncodingForTab, setBomForTab, setEolForTab, setIndentForTab, setLanguageForTab, toggleWordWrapForTab, togglePreviewPane, openHistory, openModalRef: openModal,
     // explorer
-    refreshDir, refreshTree, toggleDir, openFolderAsRoot, locateInTree, createEntry, submitInlineEdit, cancelInlineEdit, renameEntry, deleteEntries, copyEntries, pasteInto, moveEntriesTo,
+    refreshDir, refreshTree, toggleDir, openFolderAsRoot, locateInTree, createEntry, submitInlineEdit, cancelInlineEdit, renameEntry, openBatchRename, openBatchConvert, batchRename, batchConvertFiles, deleteEntries, copyEntries, pasteInto, moveEntriesTo,
     pickAndUpload, uploadFiles, downloadPath, toggleFavorite, showFileInfo, currentExplorerDir, updateTrashCount, updatePathsAfterMove, sortEntries,
     // find / search
     openFind, changeFindParams, findNext, findReplaceOne, findReplaceAll, findSelectAll, closeFind, syncFindUiFromController, findStateFor,
