@@ -23,6 +23,7 @@ export const COMMANDS: CommandDef[] = [
   { id: 'file.history', title: '打开历史版本…', category: '文件' },
   { id: 'file.info', title: '文件信息', category: '文件' },
   { id: 'file.download', title: '下载当前文件', category: '文件' },
+  { id: 'file.export', title: '导出文档（HTML / 纯文本）…', category: '文件', aliases: ['export', 'html', 'pdf', '导出'] },
 
   { id: 'edit.undo', title: '撤销', category: '编辑', keys: [`${mod()}+Z`] },
   { id: 'edit.redo', title: '重做', category: '编辑', keys: [`${mod()}+Y`, `${mod()}+Shift+Z`] },

@@ -223,6 +223,7 @@ export async function renderMarkdown(text: string, docPath: string | null, opts:
       const resolved = resolveRelative(baseDir, decodeURIComponent(src.replace(/^\.\//, '')));
       token.attrSet('src', apiUrl('/api/file/raw') + buildQuery({ path: resolved }));
       token.attrSet('data-raw-path', resolved);
+      token.attrSet('data-raw-src', src);
     }
     token.attrSet('loading', 'lazy');
     if (defaultImage) return defaultImage(tokens, idx, options, env2, self);
@@ -241,7 +242,7 @@ export async function renderMarkdown(text: string, docPath: string | null, opts:
   // sanitize (keep data-* attrs and target/rel; allow MathML produced by KaTeX)
   try {
     html = purify.sanitize(html, {
-      ADD_ATTR: ['target', 'rel', 'data-raw-path', 'loading', 'id', 'valign', 'linebreak'],
+      ADD_ATTR: ['target', 'rel', 'data-raw-path', 'data-raw-src', 'loading', 'id', 'valign', 'linebreak'],
       ADD_TAGS: ['input', 'semantics', 'annotation'],
       FORBID_TAGS: ['style', 'form', 'iframe', 'object', 'embed', 'script'],
       ALLOW_DATA_ATTR: true,

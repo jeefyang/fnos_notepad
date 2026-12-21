@@ -13,6 +13,7 @@ import { encodingLabel } from './StatusBar';
 import { switchIconTheme } from './iconThemes';
 import { ENCODINGS } from '../encodings';
 import { BatchRenameDialog, BatchConvertDialog } from './BatchDialogs';
+import { ExportDialog } from './ExportDialog';
 
 /* ======================= generic dialogs ======================= */
 
@@ -852,6 +853,7 @@ export function ModalHost({ app }: { app: AppApi }) {
     case 'symbols': return <SymbolsDialog m={m} app={app} />;
     case 'fileInfo': return <FileInfoDialog m={m} app={app} />;
     case 'saveAs': return <SaveAsDialog m={m} app={app} />;
+    case 'exportDoc': return <ExportDialog m={m} app={app} />;
     case 'notifications': return <NotificationsDialog app={app} />;
     case 'trash': return <TrashDialog app={app} />;
     case 'history': return <HistoryDialog m={m} app={app} />;

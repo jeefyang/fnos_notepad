@@ -3879,6 +3879,7 @@ export function useApp() {
       case 'file.history': if (d?.path) openHistory(d.path); else notify('未保存的文件没有历史版本', 'info', { timeout: 1600 }); break;
       case 'file.info': if (d?.path) showFileInfo(d.path); else if (d) notify(`${d.name} · ${fmtBytes(d.text.length)}（未保存）`, 'info'); break;
       case 'file.download': if (d?.path) downloadPath(d.path); break;
+      case 'file.export': if (d) openModal({ type: 'exportDoc', docKey: d.key }); else notify('没有可导出的文档', 'info', { timeout: 1600 }); break;
       case 'edit.undo': c?.undo(); break;
       case 'edit.redo': c?.redo(); break;
       case 'edit.find': openFind(false); break;
@@ -4070,6 +4071,8 @@ export function useApp() {
       ] },
       { label: '命令面板…', shortcut: 'Ctrl+Shift+P', onClick: () => openPalette('commands') },
       { label: '转到行/列…', shortcut: 'Ctrl+G', onClick: () => openModal({ type: 'gotoLine', groupId: S.activeGroup }) },
+      { separator: true },
+      { label: '导出文档（HTML / 纯文本）…', onClick: () => runCommand('file.export'), disabled: d.binary || d.image || d.largeMode === 'giant' },
       { separator: true },
       { label: '复制路径', onClick: () => d.path && void copyPath(d.path, 'full') },
       { label: '历史版本…', onClick: () => d.path && openHistory(d.path), disabled: !d.path },

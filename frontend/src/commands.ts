@@ -21,6 +21,7 @@ export type ModalState =
   | { type: 'history'; path: string; name: string }
   | { type: 'fileInfo'; path: string }
   | { type: 'saveAs'; docKey: string }
+  | { type: 'exportDoc'; docKey: string }
   | { type: 'notifications' }
   | { type: 'diff'; title: string; leftTitle: string; rightTitle: string; left: string; right: string; readOnly?: boolean; path?: string | null; rightPath?: string | null; allowRestore?: boolean; restoreVersionId?: string; allowSaveBack?: boolean; rightIsDisk?: boolean }
   | { type: 'symbols'; groupId?: string }
