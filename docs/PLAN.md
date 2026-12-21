@@ -1495,3 +1495,15 @@ checkport             = false
   - 可在任意行切换书签（Ctrl+Alt+B，行号槽显示强调色条、整行淡色底纹、概览标尺显示刻度）；Ctrl+F2 / Ctrl+Shift+F2 循环跳到下一个/上一个书签并滚动居中；清除全书签；命令面板与右键「书签」子菜单提供同款命令。书签位置随编辑事务映射（插入/删除行后保持跟随），文档切换时按文档独立保存。
   - 实现位置：新增 `frontend/src/editor/bookmarks.ts`（StateField + gutterLineClass + 行装饰计算）；修改 `frontend/src/editor/setup.ts`（加入书签扩展与概览标尺刻度）、`frontend/src/editor/controller.ts`（切换/列表/清除/跳转）、`frontend/src/keys.ts`（「书签」分类 4 条命令）、`frontend/src/state.ts`（`bookmark.*` 命令与右键子菜单）。
 - **验证**：`npx tsc --noEmit` 与 `npm run build` 通过；浏览器实测：① 批量重命名查找替换/模板序号预览与冲突禁用、执行后磁盘/树/选中项一致、toast 汇总；批量转换 GB18030+CRLF、UTF-8 BOM+LF（含已打开标签状态同步、二进制跳过、结果表）；② `sample.json` 树头/展开折叠/点击跳转源码行、`sample.yaml` 多文档与行号、`bad.json` 错误框；③ Diff 双栏 `←` 与内联「采用右侧/采用左侧」逐块合并、统计更新、重置、全部采用左侧并写回编辑器后 Ctrl+Z 可撤销；④ 文本工具 Base64/URL/JSON 转义 round-trip、时间戳/日期互转、UUID/时间插入、SHA-1/SHA-256 与 WebCrypto 一致、JSON↔YAML 互转；⑤ 书签切换/行装饰/概览刻度、下一个/上一个循环跳转、移除与清除全书签；控制台无新增错误。真机行为由用户手动测试。
+
+### 12.20 编辑器大纲面板（v0.0.15，2026-12-21）
+
+- **功能**：
+  - 左侧活动栏新增「大纲」入口（资源管理器/搜索之后，`Ctrl+Shift+U` 命令面板也可打开，面板状态随会话保存）；大纲面板跟随当前活动编辑器组的活动标签，切换文件/标签时保持面板并自动刷新，不再被自动定位资源管理器抢回「资源管理器」面板（显式「在资源管理器中显示」仍会切回资源管理器）。
+  - **Markdown**：按 `#`～`######` 标题层级生成可折叠树（支持 Setext 标题、跳过 YAML frontmatter 与代码围栏内的 `#` 注释、剥离标题内联样式）；摘要显示标题数量。
+  - **JSON / YAML**：用 `yaml` AST + `LineCounter` 生成键/数组项层级树，叶子显示值预览与类型色标；数组对象自动用 `name`/`title`/`id`/`label`/`key` 字段生成 `[i] 名称` 标签；支持多文档 YAML（「文档 N」）、别名显示（`<<: *def`）、解析错误容忍（显示警告条并保留可解析部分，彻底失败显示错误框）；顶层容器默认展开一层、更深层默认折叠。
+  - **日志**：按错误/警告/信息/调试分组展示日志行（复用 `detectLineLevel` 与 ANSI 剥离，颜色与日志过滤工具栏一致），无级别日志时按时间戳小时分组；错误/警告组默认展开、信息/调试组默认折叠；摘要显示总数与各级别数量；最多扫描前 4 MB / 50000 行。
+  - **代码**：复用 `extractSymbols`（补充导出常量识别）为函数、类、类型、常量、属性生成符号列表；纯文本/CSV/二进制/图片提示不支持。`extractSymbols` 同步新增对 `export const/let/var` 常量声明的识别（也惠及「转到符号」）。
+  - 交互：点击条目跳到对应源码行并聚焦编辑器（窄屏/移动端自动收起侧栏，宽屏预览编辑模式自动切回编辑）；折叠/展开按钮与每条容器折叠箭头，支持 `←`/`→` 键盘折叠与 Enter 跳转；刷新按钮；170ms 防抖并保留用户折叠状态；最多显示 900 行；只读分页巨型文件对当前页生成大纲（带行偏移）并通过 `giantGotoLine` 跳转。
+  - 实现位置：新增 `frontend/src/outline.ts`（`outlineModeFor`/`buildOutline` 解析器）、`frontend/src/components/OutlinePanel.tsx`（懒加载面板组件）；修改 `frontend/src/app.tsx`（活动栏按钮与懒加载面板）、`frontend/src/icons/index.tsx`（`outline` 图标）、`frontend/src/keys.ts`（`view.outline`，`Ctrl+Shift+U`）、`frontend/src/state.ts`（命令处理、全局键、会话面板白名单、`locateInTree` 自动定位时保留大纲面板）、`frontend/src/markdown.ts`（符号导出常量）、`frontend/src/styles.css`（`.ol-*` 面板与类型色标样式）。
+- **验证**：`npx tsc --noEmit` 与 `npm run build` 通过；浏览器实测：① Markdown（`notes.md`）识别 10 个标题并形成 H1→H2→H3/H4→H5→H6 层级，跳过 frontmatter 与围栏内 `#` 注释、识别 Setext 标题，点击「使用技巧」跳至第 30 行（状态栏 `行 30, 列 1`），全部折叠/全部展开/单节点折叠正确；② JSON（`sample.json`）摘要 26 个节点、类型徽标与值预览（字符串/数字/布尔/null）、`[0] alice`/`[1] bob` 智能标签、点击 `port` 跳至第 4 行，默认折叠深层容器；③ YAML（`sample.yaml`）识别 16 个节点与别名 `<< *def`、`items` 默认折叠子对象，点击跳至第 9 行；多文档 `multi.yaml` 显示「文档 1/文档 2」且行号 1/4 正确；损坏的 `bad.json` 显示解析警告并保留 5 个节点树；④ 日志（`app.log`）按错误 2 / 警告 1 / 信息 3 / 调试 2 分组并默认折叠信息/调试，点击错误条目跳至第 8 行；无级别 `timeline.log` 按小时时段分组（2 个时段 5 条）；⑤ 代码（`code.ts`）识别接口、字段、常量、函数、类共 6 个符号并跳转第 12 行；⑥ 实时编辑（`edit.md` 新增 `## 新增标题` 后大纲自动出现、撤销后消失）；⑦ `Ctrl+Shift+U` 可由命令/快捷键打开大纲，打开文件与切换标签时面板保持「大纲」，窄屏（800px）点击条目自动收起侧栏；控制台无新增错误。真机行为由用户手动测试。

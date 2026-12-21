@@ -10,6 +10,7 @@ const loadDialogs = () => import('./components/Dialogs');
 const loadPalette = () => import('./components/Palette');
 const loadSearchPanel = () => import('./components/SearchPanel');
 const loadSidePanels = () => import('./components/SidePanels');
+const loadOutlinePanel = () => import('./components/OutlinePanel');
 
 function LazyComponent({ load, name, props }: { load: () => Promise<any>; name: string; props: Record<string, any> }) {
   const [Comp, setComp] = useState<any>(null);
@@ -93,6 +94,7 @@ export function App() {
         <nav class="vf-activity" aria-label="功能入口">
           <button class={`act${S.sidebarOpen && S.sidebarPanel === 'files' ? ' on' : ''}`} title="资源管理器 (Ctrl+Shift+E)" aria-label="资源管理器" onClick={() => act('files')}><Icon name="folder" size={19} /></button>
           <button class={`act${S.sidebarOpen && S.sidebarPanel === 'search' ? ' on' : ''}`} title="全局搜索与替换 (Ctrl+Shift+F / Ctrl+Shift+H)" aria-label="搜索与替换" onClick={() => act('search')}><Icon name="search" size={19} /></button>
+          <button class={`act${S.sidebarOpen && S.sidebarPanel === 'outline' ? ' on' : ''}`} title="大纲 (Ctrl+Shift+U)" aria-label="大纲" onClick={() => act('outline')}><Icon name="outline" size={19} /></button>
           <button class={`act${S.sidebarOpen && S.sidebarPanel === 'recent' ? ' on' : ''}`} title="最近文件" aria-label="最近文件" onClick={() => act('recent')}><Icon name="clock" size={19} /></button>
           <button class={`act${S.sidebarOpen && S.sidebarPanel === 'theme' ? ' on' : ''}`} title="颜色主题" aria-label="颜色主题" onClick={() => act('theme')}><Icon name="palette" size={19} /></button>
           <button class={`act${S.sidebarOpen && S.sidebarPanel === 'icontheme' ? ' on' : ''}`} title="文件图标库" aria-label="文件图标库" onClick={() => act('icontheme')}><Icon name="grid" size={19} /></button>
@@ -103,6 +105,7 @@ export function App() {
         <aside ref={sideRef} class="vf-side" style={S.mobile ? undefined : { width: `${S.sidebarWidth}px` }} aria-label="侧栏">
           {S.sidebarPanel === 'files' && <div class="vf-panel on"><Explorer app={app} /></div>}
           {S.sidebarPanel === 'search' && <div class="vf-panel on"><LazyComponent load={loadSearchPanel} name="SearchPanel" props={{ app }} /></div>}
+          {S.sidebarPanel === 'outline' && <div class="vf-panel on"><LazyComponent load={loadOutlinePanel} name="OutlinePanel" props={{ app }} /></div>}
           {S.sidebarPanel === 'recent' && <div class="vf-panel on"><LazyComponent load={loadSidePanels} name="RecentPanel" props={{ app }} /></div>}
           {S.sidebarPanel === 'theme' && <div class="vf-panel on"><LazyComponent load={loadSidePanels} name="ThemePanel" props={{ app }} /></div>}
           {S.sidebarPanel === 'icontheme' && <div class="vf-panel on"><LazyComponent load={loadSidePanels} name="IconThemePanel" props={{ app }} /></div>}

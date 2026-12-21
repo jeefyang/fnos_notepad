@@ -97,6 +97,7 @@ export const COMMANDS: CommandDef[] = [
   { id: 'view.commandPalette', title: '显示所有命令', category: '视图', keys: [`${mod()}+Shift+P`, 'F1'] },
   { id: 'view.toggleSidebar', title: '切换侧栏', category: '视图', keys: [`${mod()}+B`] },
   { id: 'view.explorer', title: '聚焦资源管理器', category: '视图', keys: [`${mod()}+Shift+E`] },
+  { id: 'view.outline', title: '显示大纲', category: '视图', keys: [`${mod()}+Shift+U`], aliases: ['outline', 'symbol', '大纲'] },
   { id: 'view.search', title: '全局搜索', category: '视图', keys: [`${mod()}+Shift+F`] },
   { id: 'view.replaceGlobal', title: '全局替换', category: '视图', keys: [`${mod()}+Shift+H`] },
   { id: 'view.searchDetails', title: '切换搜索详情', category: '视图', keys: [`${mod()}+Shift+J`] },

@@ -1210,7 +1210,7 @@ export function useApp() {
     if (wasUnloaded && d.text && d.binary === false && !d.image) {
       // nothing else
     }
-    if (!opts.silent && !opts.noTreeReveal) void locateInTree(path);
+    if (!opts.silent && !opts.noTreeReveal) void locateInTree(path, { keepPanel: S.sidebarPanel === 'outline' });
     saveStateOfTab(g, idx);
     scheduleSessionSave();
     force();
@@ -1383,7 +1383,7 @@ export function useApp() {
     // editor mount happens on next render; auto focus
     window.setTimeout(() => { const time = timers['focus']; if (time) window.clearTimeout(time); force(); }, 0);
     // Re-clicking the already-active tab keeps focus in the editor; switching tabs reveals the file in the explorer.
-    if (!t.diff && t.path && (prevTab !== t || !S.treeSelected.has(t.path))) void locateInTree(t.path);
+    if (!t.diff && t.path && (prevTab !== t || !S.treeSelected.has(t.path))) void locateInTree(t.path, { keepPanel: S.sidebarPanel === 'outline' });
     scheduleSessionSave();
     force();
   };
@@ -2027,7 +2027,7 @@ export function useApp() {
     } catch (e) { notify(`无法打开目录：${errorMessage(e)}`, 'error'); }
   };
 
-  const locateInTree = async (path: string): Promise<void> => {
+  const locateInTree = async (path: string, opts?: { keepPanel?: boolean }): Promise<void> => {
     if (!path || path.startsWith('untitled:')) return;
     // a tree filter that hides the target would make the reveal a no-op
     if (S.treeFilter && !matchFilter(basename(path), S.treeFilter)) S.treeFilter = '';
@@ -2056,7 +2056,7 @@ export function useApp() {
     S.treeSelected = new Set([path]);
     S.treeAnchor = path;
     if (!S.narrow && !S.sidebarOpen) S.sidebarOpen = true;
-    if (S.sidebarPanel !== 'files') { S.sidebarPanel = 'files'; if (!S.narrow) S.sidebarOpen = true; }
+    if (!opts?.keepPanel && S.sidebarPanel !== 'files') { S.sidebarPanel = 'files'; if (!S.narrow) S.sidebarOpen = true; }
     S.treeTick++;
     force();
     emit('tree-reveal', path);
@@ -3529,7 +3529,7 @@ export function useApp() {
       if (sess.sidebar && typeof sess.sidebar === 'object') {
         S.sidebarOpen = sess.sidebar.open !== false;
         S.sidebarWidth = Math.max(180, Math.min(480, Number(sess.sidebar.width) || 248));
-        S.sidebarPanel = typeof sess.sidebar.panel === 'string' && ['files', 'search', 'recent', 'theme', 'icontheme', 'settings'].includes(sess.sidebar.panel) ? sess.sidebar.panel : 'files';
+        S.sidebarPanel = typeof sess.sidebar.panel === 'string' && ['files', 'search', 'outline', 'recent', 'theme', 'icontheme', 'settings'].includes(sess.sidebar.panel) ? sess.sidebar.panel : 'files';
         if (typeof sess.sidebar.root === 'string' && sess.sidebar.root.startsWith('/')) { S.treeRoot = sess.sidebar.root; }
         S.treeExpanded = new Set(Array.isArray(sess.sidebar.expanded) ? sess.sidebar.expanded.filter((x: any) => typeof x === 'string') : []);
         S.treeScrollTop = Number(sess.sidebar.scrollTop) || 0;
@@ -3785,7 +3785,7 @@ export function useApp() {
   const alwaysGlobalCommands = new Set([
     'file.save', 'file.saveAll', 'file.saveAs', 'file.open', 'view.commandPalette', 'edit.find', 'edit.replace', 'view.toggleSidebar',
     'view.previewToggle', 'view.wordWrap', 'view.closeTab', 'view.nextTab', 'view.prevTab', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset', 'view.notifications',
-    'view.splitRight', 'pref.settings', 'pref.theme', 'view.restoreClosed', 'edit.findNext', 'edit.findPrev', 'view.search', 'view.replaceGlobal', 'view.explorer', 'pref.language', 'pref.encoding',
+    'view.splitRight', 'pref.settings', 'pref.theme', 'view.restoreClosed', 'edit.findNext', 'edit.findPrev', 'view.search', 'view.replaceGlobal', 'view.explorer', 'view.outline', 'pref.language', 'pref.encoding',
   ]);
 
   /* ======================= text tools ======================= */
@@ -3957,6 +3957,7 @@ export function useApp() {
       case 'view.commandPalette': openPalette('commands'); break;
       case 'view.toggleSidebar': toggleSidebar(); break;
       case 'view.explorer': S.sidebarPanel = 'files'; if (S.narrow) S.sidebarOpen = true; else if (!S.sidebarOpen) S.sidebarOpen = true; force(); break;
+      case 'view.outline': S.sidebarPanel = 'outline'; S.sidebarOpen = true; force(); break;
       case 'view.search': openSearchPanel(false); break;
       case 'view.replaceGlobal': openSearchPanel(true); break;
       case 'view.searchDetails': S.search.showDetails = !S.search.showDetails; force(); break;

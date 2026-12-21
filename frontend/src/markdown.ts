@@ -375,6 +375,7 @@ export function extractSymbols(text: string, langId: string): { name: string; ki
   const patterns: [RegExp, string][] = [
     [/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/, 'function'],
     [/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/, 'function'],
+    [/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*[^=>]/, 'constant'],
     [/^\s*(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/, 'class'],
     [/^\s*(?:export\s+)?(?:interface|type|enum)\s+([A-Za-z_$][\w$]*)/, 'type'],
     [/^\s*(?:export\s+)?(?:struct|trait|enum|impl(?:<[^>]*>)?)\s+(?:for\s+)?([A-Za-z_][\w]*)/, 'type'],
