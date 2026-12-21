@@ -14,6 +14,7 @@ import { switchIconTheme } from './iconThemes';
 import { ENCODINGS } from '../encodings';
 import { BatchRenameDialog, BatchConvertDialog } from './BatchDialogs';
 import { ExportDialog } from './ExportDialog';
+import type { IconPackStoredMeta, DirCompareResult, DirCompareEntry } from '../types';
 
 /* ======================= generic dialogs ======================= */
 
@@ -207,7 +208,7 @@ function FileInfoDialog({ m, app }: { m: Extract<ModalState, { type: 'fileInfo' 
         <div class="info-row"><span>位置</span><b class="mono break">{dirname(m.path)}</b></div>
         {err && <div class="info-row"><span>状态</span><b class="err">{err}</b></div>}
         {info && <>
-          <div class="info-row"><span>类型</span><b>{info.isDir ? '文件夹' : info.image ? '图片' : doc?.binary ? `二进制（${doc.mime}）` : '文本文件'}{doc ? ` · ${app.langForDoc(doc).name}` : ''}</b></div>
+          <div class="info-row"><span>类型</span><b>{info.isDir ? '文件夹' : info.image ? '图片' : doc?.pdf ? 'PDF 文档' : doc?.binary ? `二进制（${doc.mime}）` : '文本文件'}{doc && !doc.binary ? ` · ${app.langForDoc(doc).name}` : ''}</b></div>
           <div class="info-row"><span>大小</span><b>{fmtBytes(info.size)}{actual !== null && actual !== info.size ? `（实际 ${fmtBytes(actual)}）` : ''}</b></div>
           <div class="info-row"><span>修改时间</span><b>{fmtDateTime(info.mtimeMs)}</b></div>
           <div class="info-row"><span>权限</span><b>{info.readonly ? '只读' : '可读写'}</b></div>
@@ -702,6 +703,13 @@ function PickerModal({ m, app }: { m: Extract<ModalState, { type: 'picker' }>; a
   const ti = m.tabIndex ?? g.activeTab;
   const tab = g.tabs[ti];
   const doc = tab && !tab.diff ? S.docs.get(app.docKeyOfTab(tab)) : null;
+  const [customPacks, setCustomPacks] = useState<IconPackStoredMeta[]>([]);
+  useEffect(() => {
+    if (m.kind !== 'iconTheme') return;
+    let alive = true;
+    api.iconPacks().then((r) => { if (alive) setCustomPacks((r.packs || []).map((p) => ({ ...p, id: p.id.startsWith('custom:') ? p.id : `custom:${p.id}` }))); }).catch(() => {});
+    return () => { alive = false; };
+  }, [m.kind]);
 
   const wrap = (title: string, body: any, subtitle?: string, anchor: 'left' | 'right' | 'top' = 'top') => (
     <div class="picker-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
@@ -770,13 +778,22 @@ function PickerModal({ m, app }: { m: Extract<ModalState, { type: 'picker' }>; a
       });
     }
     case 'iconTheme': {
+      const custom = customPacks.map((p) => ({ id: p.id, name: p.name, desc: `${p.icons} 图标 · 用户导入` }));
       return wrap('首选项：文件图标主题', {
-        value: S.settings.fileIconTheme, width: 360,
-        sections: [{ label: '文件图标主题', items: [
-          ...ICON_PACK_META.map((p, i) => ({ id: p.id, name: p.label, desc: `${p.icons} 图标${i === 0 ? ' · 默认' : ''}` })),
-          { id: 'none', name: '无（单色线性图标）', desc: '零额外体积' },
-        ] }],
-        onPick: (id: string) => { close(); switchIconTheme(app, id); },
+        value: S.settings.fileIconTheme, width: 380,
+        sections: [
+          { label: '文件图标主题', items: [
+            ...ICON_PACK_META.map((p, i) => ({ id: p.id, name: p.label, desc: `${p.icons} 图标${i === 0 ? ' · 默认' : ''}` })),
+            { id: 'none', name: '无（单色线性图标）', desc: '零额外体积' },
+          ] },
+          ...(custom.length ? [{ label: `已导入的图标包（${custom.length}）`, items: custom }] : []),
+          { label: '导入', items: [{ id: '__import', name: '导入图标主题包（.vsix / .zip）…', desc: '在 外观设置 中选择文件并导入' }] },
+        ],
+        onPick: (id: string) => {
+          close();
+          if (id === '__import') { S.settingsTab = 'appearance'; app.openModal({ type: 'settings', tab: 'appearance' }); return; }
+          switchIconTheme(app, id);
+        },
       });
     }
     case 'layout': {
@@ -840,6 +857,139 @@ function LazyThemeEditorModal({ app }: { app: AppApi }) {
   );
 }
 
+/* ======================= folder compare ======================= */
+function FolderDiffDialog({ m, app }: { m: Extract<ModalState, { type: 'folderDiff' }>; app: AppApi }) {
+  const [left, setLeft] = useState(m.left);
+  const [right, setRight] = useState(m.right);
+  const [res, setRes] = useState<DirCompareResult | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<'all' | 'changed'>('all');
+  const runId = useRef(0);
+  const load = (l: string, r: string) => {
+    const id = ++runId.current;
+    setLoading(true); setErr(null); setRes(null);
+    api.compareDirs(l, r).then((d) => { if (id === runId.current) { setRes(d); setLoading(false); } })
+      .catch((e) => { if (id === runId.current) { setErr(errorMessage(e)); setLoading(false); } });
+  };
+  useEffect(() => { load(left, right); }, [left, right]);
+
+  const entries = useMemo(() => {
+    const list = (res?.entries || []).slice();
+    if (filter === 'changed') return list.filter((e) => e.status === 'different' || e.status === 'type').sort((a, b) => a.rel.localeCompare(b.rel));
+    list.sort((a, b) => {
+      const rank = (s: DirCompareEntry['status']) => s === 'different' ? 0 : s === 'type' ? 1 : s === 'added' ? 2 : 3;
+      return rank(a.status) - rank(b.status) || a.rel.localeCompare(b.rel);
+    });
+    return list;
+  }, [res, filter]);
+
+  const openEntry = (e: DirCompareEntry) => {
+    if (e.status === 'different' && e.leftPath && e.rightPath) { void app.compareFiles(e.leftPath, e.rightPath); return; }
+    const isDir = !!(e.leftIsDir || e.rightIsDir);
+    if (isDir) {
+      const p = e.leftPath || e.rightPath;
+      if (p) { app.openFolderAsRoot(p); app.closeModal(); }
+      return;
+    }
+    const p = e.status === 'removed' ? (e.leftPath || e.rightPath) : (e.rightPath || e.leftPath);
+    if (p) { app.closeModal(); void app.openDoc(p, { preview: false }); }
+  };
+
+  const badge = (s: DirCompareEntry['status']) => s === 'different' ? '内容不同' : s === 'type' ? '类型不同' : s === 'added' ? '右侧独有' : '左侧独有';
+  const counts = res?.counts;
+  return (
+    <Modal title="文件夹对比" onClose={() => app.closeModal()} width={Math.min(900, window.innerWidth - 24)} className="modal-folderdiff">
+      <div class="fd-head">
+        <div class="fd-paths">
+          <div class="fd-path"><span class="fd-tag left">左</span><span class="mono break" title={left}>{left}</span></div>
+          <div class="fd-path"><span class="fd-tag right">右</span><span class="mono break" title={right}>{right}</span></div>
+        </div>
+        <div class="set-inline-btns">
+          <button class="vf-btn" title="交换左右文件夹" onClick={() => { const l = left; setLeft(right); setRight(l); }}><Icon name="swap" size={13} /> 交换左右</button>
+          <button class="vf-btn" onClick={() => load(left, right)} disabled={loading}><Icon name="refresh" size={13} /> 重新比较</button>
+          <button class="vf-btn" onClick={() => setFilter(filter === 'all' ? 'changed' : 'all')}>{filter === 'all' ? '仅看内容不同' : '显示全部差异'}</button>
+        </div>
+      </div>
+      {counts && (
+        <div class="fd-counts">
+          <span class="fd-count bad"><b>{counts.different}</b> 差异</span>
+          <span class="fd-count add"><b>{counts.added}</b> 右侧独有</span>
+          <span class="fd-count del"><b>{counts.removed}</b> 左侧独有</span>
+          <span class="fd-count"><b>{counts.same}</b> 相同</span>
+          {res?.truncated && <span class="fd-warn"><Icon name="warn" size={12} /> 条目过多，结果已截断</span>}
+        </div>
+      )}
+      <div class="fd-list">
+        {loading && <div class="fd-empty"><span class="spinner sm" /> 正在对比文件夹内容（同名文件会按内容校验）…</div>}
+        {err && !loading && <div class="fd-empty err"><Icon name="warn" size={14} /> 对比失败：{err}</div>}
+        {!loading && !err && res && entries.length === 0 && <div class="fd-empty"><Icon name="check" size={14} /> 两个文件夹内容完全一致</div>}
+        {!loading && !err && entries.map((e) => {
+          const isDir = !!(e.leftIsDir || e.rightIsDir);
+          const clickable = e.status === 'different' || !!e.leftPath || !!e.rightPath;
+          return (
+            <button key={e.rel} class={`fd-row st-${e.status}`} title={e.status === 'different' ? '点击对比两个文件的内容' : '点击打开对应文件/文件夹'} onClick={() => openEntry(e)} disabled={!clickable}>
+              <FileIcon name={basename(e.rel)} path={e.rel} size={15} />
+              <span class="fd-rel mono" title={e.rel}>{e.rel}{isDir ? '/' : ''}</span>
+              <span class={`fd-badge ${e.status}`}>{badge(e.status)}</span>
+              <span class="fd-size">
+                {e.status === 'different' || e.status === 'type'
+                  ? <>{fmtBytes(e.leftSize ?? 0)} → {fmtBytes(e.rightSize ?? 0)}</>
+                  : e.status === 'removed' ? fmtBytes(e.leftSize ?? 0) : fmtBytes(e.rightSize ?? 0)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div class="modal-actions">
+        <span class="modal-hint">点击「内容不同」的文件可直接并排对比并保存修改；目录差异已展开到文件级别（跳过 node_modules、.git 等）。</span>
+        <div class="flex1" />
+        <button class="vf-btn" onClick={() => app.closeModal()}>关闭</button>
+      </div>
+    </Modal>
+  );
+}
+
+/* ======================= markdown issues ======================= */
+function MarkdownIssuesDialog({ m, app }: { m: Extract<ModalState, { type: 'markdownIssues' }>; app: AppApi }) {
+  const jump = (line: number, col: number) => {
+    const d = app.activeDoc();
+    if (d) {
+      app.closeModal();
+      void app.revealLocation(d.path || d.key, line, col);
+    } else app.closeModal();
+  };
+  const errors = m.items.filter((i) => i.severity === 'error').length;
+  const warns = m.items.filter((i) => i.severity === 'warn').length;
+  return (
+    <Modal title={m.title} onClose={() => app.closeModal()} width={Math.min(720, window.innerWidth - 24)} className="modal-mdissues">
+      <div class="mdi-summary">
+        {errors > 0 && <span class="fd-count bad"><b>{errors}</b> 错误</span>}
+        {warns > 0 && <span class="fd-count warn"><b>{warns}</b> 警告</span>}
+        {m.items.length - errors - warns > 0 && <span class="fd-count"><b>{m.items.length - errors - warns}</b> 提示</span>}
+        <span class="muted">点击条目可跳到对应行，检查本地文件路径、同文件锚点与引用链接标签</span>
+      </div>
+      <div class="fd-list mdi-list">
+        {m.items.length === 0 && <div class="fd-empty"><Icon name="check" size={14} /> 没有发现问题</div>}
+        {m.items.map((it, i) => (
+          <button key={`${it.line}:${it.column}:${i}`} class={`mdi-row sev-${it.severity}`} title={`跳到第 ${it.line} 行第 ${it.column} 列`} onClick={() => jump(it.line, it.column)}>
+            <span class="mdi-ic"><Icon name={it.severity === 'error' ? 'error' : it.severity === 'warn' ? 'warn' : 'info'} size={14} /></span>
+            <span class="mdi-main">
+              <span class="mdi-msg">{it.message}</span>
+              {it.text && <span class="mdi-text mono">{it.text}</span>}
+            </span>
+            <span class="mdi-pos">{it.line}:{it.column}</span>
+          </button>
+        ))}
+      </div>
+      <div class="modal-actions">
+        <div class="flex1" />
+        <button class="vf-btn primary" onClick={() => app.closeModal()}>关闭</button>
+      </div>
+    </Modal>
+  );
+}
+
 /* ======================= exported dispatcher ======================= */
 export function ModalHost({ app }: { app: AppApi }) {
   const m = app.S.modal;
@@ -865,6 +1015,8 @@ export function ModalHost({ app }: { app: AppApi }) {
     case 'batchRename': return <BatchRenameDialog m={m} app={app} />;
     case 'batchConvert': return <BatchConvertDialog m={m} app={app} />;
     case 'settings': return <LazySettingsModal m={m} app={app} />;
+    case 'folderDiff': return <FolderDiffDialog m={m} app={app} />;
+    case 'markdownIssues': return <MarkdownIssuesDialog m={m} app={app} />;
     case 'themeEditor': return <LazyThemeEditorModal app={app} />;
     default: return null;
   }

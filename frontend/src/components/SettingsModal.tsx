@@ -11,6 +11,8 @@ import { COMMANDS, prettyKey, keyEventToString, normalizeKeyString } from '../ke
 import { fmtBytes, fmtUptime } from '../util';
 import { switchIconTheme } from './iconThemes';
 import { SnippetsTab } from './SnippetsTab';
+import { sanitizeSnippets } from '../snippets';
+import { IconPackManager } from './IconPackManager';
 import { APP_VERSION } from '../version';
 
 type Patch = Partial<Settings>;
@@ -95,6 +97,12 @@ function AppearanceTab({ app }: { app: AppApi }) {
         ))}
         <button class={`icon-pack-chip${st.fileIconTheme === 'none' ? ' on' : ''}`} onClick={() => switchIconTheme(app, 'none')}>无<span>单色</span></button>
       </div>
+      <IconPackManager app={app} mode="settings" />
+
+      <h3 class="set-h">界面与动效</h3>
+      <Row label="界面密度" desc="紧凑模式缩小侧栏、标签页与工具栏的行高和间距"><Segmented value={st.uiDensity} options={[{ value: 'comfortable', label: '舒适' }, { value: 'compact', label: '紧凑' }]} onChange={(v) => set({ uiDensity: v })} /></Row>
+      <Row label="减少动效" desc="关闭过渡、平滑滚动与界面动画（对系统「减弱动态效果」更友好）"><Toggle checked={st.reduceMotion} onChange={(v) => set({ reduceMotion: v })} /></Row>
+      <Row label="编辑器字间距"><Num value={st.editorLetterSpacing} min={0} max={2} step={0.1} onChange={(v) => set({ editorLetterSpacing: Math.round(v * 10) / 10 })} suffix="px" /></Row>
 
       <h3 class="set-h">编辑器外观</h3>
       <Row label="字号" desc="Ctrl+= 放大，Ctrl+- 缩小，Ctrl+0 重置"><Num value={st.fontSize} min={9} max={40} onChange={(v) => set({ fontSize: v })} suffix="px" /></Row>
@@ -453,6 +461,7 @@ function ThemesTab({ app }: { app: AppApi }) {
 function DataTab({ app }: { app: AppApi }) {
   const [info, setInfo] = useState<StateInfo | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const backupRef = useRef<HTMLInputElement>(null);
   const load = () => { api.stateInfo().then((r) => { setInfo(r); setErr(null); }).catch((e) => setErr(errorMessage(e))); };
   useEffect(load, []);
   const [busy, setBusy] = useState(false);
@@ -460,6 +469,71 @@ function DataTab({ app }: { app: AppApi }) {
     setBusy(true);
     try { await fn(); app.notify(okMsg, 'success', { timeout: 1800 }); load(); } catch (e) { app.notify(errorMessage(e), 'error'); }
     setBusy(false);
+  };
+  const exportBackup = () => {
+    const st = app.S.settings;
+    const backup = {
+      app: 'fnpad', kind: 'settings-backup', version: 1, exportedAt: new Date().toISOString(),
+      summary: {
+        customThemes: (st.customThemes || []).length, snippets: (st.snippets || []).length,
+        keyOverrides: Object.keys(st.keymap?.overrides || {}).length, favorites: (st.favorites || []).length,
+      },
+      settings: st,
+    };
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `fnpad-settings-${stamp}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    app.notify('已导出设置备份', 'success', { detail: a.download, timeout: 2400 });
+  };
+  const importBackupFile = async (file: File) => {
+    let parsed: any;
+    try {
+      const text = await file.text();
+      if (text.length > 32 * 1024 * 1024) throw new Error('备份文件过大');
+      parsed = JSON.parse(text);
+    } catch (e) { app.notify(`读取备份失败：${errorMessage(e)}`, 'error'); return; }
+    const src = parsed && typeof parsed === 'object' && parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : parsed;
+    if (!src || typeof src !== 'object' || Array.isArray(src)) { app.notify('备份文件格式无法识别', 'error'); return; }
+    const base = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as any;
+    const known = new Set(Object.keys(base));
+    const picked = Object.keys(src).filter((k) => known.has(k));
+    if (!picked.length) { app.notify('备份文件中没有可识别的设置项', 'error'); return; }
+    const merged: any = { ...base };
+    for (const k of picked) merged[k] = src[k];
+    if (!merged.search || typeof merged.search !== 'object') merged.search = base.search;
+    else merged.search = { ...base.search, ...merged.search };
+    if (!merged.keymap || typeof merged.keymap !== 'object' || !merged.keymap.overrides || typeof merged.keymap.overrides !== 'object') merged.keymap = { overrides: {} };
+    merged.snippets = sanitizeSnippets(Array.isArray(merged.snippets) ? merged.snippets : []);
+    if (!Array.isArray(merged.customThemes)) merged.customThemes = [];
+    if (!Array.isArray(merged.favorites)) merged.favorites = [];
+    if (!Array.isArray(merged.recent)) merged.recent = [];
+    if (!Array.isArray(merged.searchHistory)) merged.searchHistory = [];
+    if (!Array.isArray(merged.replaceHistory)) merged.replaceHistory = [];
+    const themeCount = merged.customThemes.length;
+    const snipCount = merged.snippets.length;
+    const keyCount = Object.keys(merged.keymap.overrides).length;
+    app.openModal({
+      type: 'unsaved',
+      message: '导入设置备份并覆盖当前设置？',
+      detail: `将导入 ${picked.length} 项设置：${themeCount} 个自定义主题、${snipCount} 条代码片段、${keyCount} 项快捷键修改，以及外观、编辑器偏好、收藏与搜索历史。已打开的标签页和会话不受影响；文件图标主题若指向未导入的图标包会自动回退。`,
+      buttons: [{ label: '导入并覆盖', value: 'ok', danger: true }, { label: '取消', value: 'cancel', primary: true }],
+      resolve: (v) => {
+        if (v !== 'ok') return;
+        try {
+          app.applySettings(merged, { persist: true });
+          app.rebuildKeymap();
+          app.notify('已导入设置备份', 'success', { detail: `${picked.length} 项设置已应用`, timeout: 2600 });
+          app.openModal({ type: 'settings', tab: 'data' });
+          app.force();
+        } catch (e) { app.notify(`应用设置失败：${errorMessage(e)}`, 'error'); }
+      },
+    });
   };
   const resetSettings = () => {
     app.openModal({ type: 'unsaved', message: '将全部设置恢复为默认值？', detail: '标签页、会话与最近文件不受影响；自定义主题、快捷键与代码片段修改将被清除。', buttons: [{ label: '恢复默认设置', value: 'ok', danger: true }, { label: '取消', value: 'cancel', primary: true }],
@@ -487,6 +561,14 @@ function DataTab({ app }: { app: AppApi }) {
         <button class="vf-btn" disabled={busy} onClick={() => { setBusy(true); try { app.saveSessionNow(); app.applySettings({ ...app.S.settings }, { persist: true }); app.notify('设置与会话已保存', 'success', { timeout: 1600 }); } finally { setBusy(false); } }}>立即保存设置与会话</button>
         <button class="vf-btn" disabled={busy} onClick={() => void act(() => api.clearDrafts(), '已清空所有草稿')}>清空草稿</button>
         <button class="vf-btn" disabled={busy} onClick={() => app.openModal({ type: 'trash' })}>打开回收站…</button>
+      </div>
+      <h3 class="set-h">备份与迁移</h3>
+      <div class="set-note">备份文件包含全部设置（外观、主题、自定义主题、快捷键覆盖、代码片段、收藏、搜索历史等），可用于迁移到另一台 NAS 或在重装前留档；不包含会话、草稿与已导入的图标包文件。</div>
+      <div class="set-inline-btns">
+        <button class="vf-btn primary" onClick={exportBackup}><Icon name="download" size={13} /> 导出设置备份…</button>
+        <button class="vf-btn" onClick={() => backupRef.current?.click()}><Icon name="upload" size={13} /> 导入设置备份…</button>
+        <input ref={backupRef} type="file" accept=".json,application/json" style={{ display: 'none' }}
+          onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void importBackupFile(f); (e.target as HTMLInputElement).value = ''; }} />
       </div>
       <h3 class="set-h">重置</h3>
       <div class="set-inline-btns">

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
+import { api } from '../api';
 import { vsLangCandidates } from './iconLang';
 import packIndex from './packs/index.json';
 import packPreviewData from './packs/previews.json';
@@ -28,12 +29,12 @@ const PACK_SOURCE: Record<PackId, string> = {
   symbols: 'Symbol Icons 0.0.26 · MIT',
 };
 
-export function packPreviews(id: PackId): IconDef[] {
-  return PACK_PREVIEWS[id] || [];
+export function packPreviews(id: string): IconDef[] {
+  return PACK_PREVIEWS[id as PackId] || [];
 }
 
-export function packSource(id: PackId): string {
-  return PACK_SOURCE[id];
+export function packSource(id: string): string {
+  return PACK_SOURCE[id as PackId] || '用户导入 · 本地图标主题包';
 }
 
 interface Assoc {
@@ -53,20 +54,33 @@ export interface Pack {
 
 const packCache = new Map<string, Pack>();
 const loading = new Map<string, Promise<Pack | null>>();
-let currentPackId: PackId | 'none' = 'material';
+let currentPackId: string = 'material';
 const listeners = new Set<() => void>();
 
 const isPackId = (id: string): id is PackId => (ICON_PACK_IDS as readonly string[]).includes(id);
+export const isCustomPackId = (id: string): boolean => id.startsWith('custom:');
+export const isIconThemeId = (id: string): boolean => id === 'none' || isPackId(id) || isCustomPackId(id);
 
-async function loadPack(id: PackId): Promise<Pack | null> {
+async function loadPack(id: string): Promise<Pack | null> {
   if (packCache.has(id)) return packCache.get(id)!;
   if (loading.has(id)) return loading.get(id)!;
   const p = (async () => {
     try {
-      const mod = await import(`./packs/${id}.json`);
-      const pack = (mod.default ?? mod) as Pack;
-      packCache.set(id, pack);
-      return pack;
+      if (isPackId(id)) {
+        const mod = await import(`./packs/${id}.json`);
+        const pack = (mod.default ?? mod) as Pack;
+        packCache.set(id, pack);
+        return pack;
+      }
+      if (isCustomPackId(id)) {
+        const stored = await api.iconPackGet(id.slice(7));
+        const base = stored.pack as Pack;
+        if (!base || !base.icons || !base.map) return null;
+        const pack: Pack = { ...base, id, label: stored.name || base.label || '导入的图标主题' };
+        packCache.set(id, pack);
+        return pack;
+      }
+      return null;
     } catch {
       return null;
     }
@@ -84,9 +98,13 @@ export async function setIconTheme(id: string): Promise<void> {
     listeners.forEach((fn) => fn());
     return;
   }
-  const next: PackId = isPackId(id) ? id : 'material';
+  const next = isIconThemeId(id) ? id : 'material';
   currentPackId = next;
-  await loadPack(next);
+  const pack = await loadPack(next);
+  if (!pack && next !== 'material' && next !== 'none') {
+    currentPackId = 'material';
+    await loadPack('material');
+  }
   listeners.forEach((fn) => fn());
 }
 
@@ -96,6 +114,12 @@ export function getIconTheme(): string {
 
 export function preloadIconTheme(id: string): void {
   if (isPackId(id)) void loadPack(id);
+}
+
+export function clearIconPackCache(id: string): void {
+  packCache.delete(id);
+  loading.delete(id);
+  listeners.forEach((fn) => fn());
 }
 
 /** Subscribe to icon-pack changes; triggers a re-render. */
@@ -273,6 +297,8 @@ export const ICONS: Record<string, string | string[]> = {
   star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2 7.5 14 3 9.6l6.2-.9L12 3z',
   history: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2',
   external: 'M14 4h6v6M20 4l-8 8M10 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4',
+  swap: 'M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7',
+  print: 'M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z',
   pin: 'M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z',
   play: 'M7 4l13 8-13 8z',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',

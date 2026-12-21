@@ -4,6 +4,8 @@ import type { DocModel } from '../model/doc';
 import { renderMarkdown, renderMermaid, textStats, type MermaidBlock, type OutlineItem } from '../markdown';
 import type { ThemeDefinition } from '../themes';
 import { Icon } from '../icons';
+import { fmtBytes } from '../util';
+import type { ScrollSyncBus } from '../previewBus';
 
 interface MermaidCacheEntry { svg?: string; error?: string; bindFunctions?: (el: Element) => void; }
 const MERMAID_CACHE_MAX = 60;
@@ -31,25 +33,6 @@ function showMermaidError(view: HTMLElement, msg: string): void {
   detail.textContent = msg;
   box.append(title, detail);
   view.append(box);
-}
-
-export interface ScrollSyncBus {
-  fromEditor: (ratio: number) => void;
-  fromPreview: (ratio: number) => void;
-  subscribe: (fn: (source: 'editor' | 'preview', ratio: number) => void) => () => void;
-  reset: () => void;
-}
-
-export function makeScrollSync(): ScrollSyncBus {
-  const subs = new Set<(source: 'editor' | 'preview', ratio: number) => void>();
-  let lastSource: 'editor' | 'preview' | null = null;
-  let lastAt = 0;
-  return {
-    fromEditor: (r) => { if (Date.now() - lastAt < 150 && lastSource === 'preview') return; lastSource = 'editor'; lastAt = Date.now(); subs.forEach((f) => f('editor', r)); },
-    fromPreview: (r) => { if (Date.now() - lastAt < 150 && lastSource === 'editor') return; lastSource = 'preview'; lastAt = Date.now(); subs.forEach((f) => f('preview', r)); },
-    subscribe: (fn) => { subs.add(fn); return () => { subs.delete(fn); }; },
-    reset: () => { lastSource = null; lastAt = 0; },
-  };
 }
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -640,6 +623,28 @@ export function ImageViewer({ doc, onInfo }: { doc: DocModel; onInfo?: (info: { 
         {isSvg && <div class="img-svg-note">SVG 以 <code>&lt;img&gt;</code> 安全渲染</div>}
       </div>
       <div class="img-foot">{doc.name} · {doc.size ? `${Math.round(doc.size / 1024 * 10) / 10} KB` : ''}</div>
+    </div>
+  );
+}
+
+/** Built-in PDF viewer (browser-native viewer inside an iframe, read-only). */
+export function PdfViewer({ doc }: { doc: DocModel }) {
+  const [ver, setVer] = useState(0);
+  const src = doc.path ? api.rawUrl(doc.path, false, (doc.mtimeMs || 0) + ver) : '';
+  return (
+    <div class="pdf-viewer">
+      <div class="img-toolbar">
+        <span class="vd-chip">PDF 预览（只读）</span>
+        <button class="vf-btn" onClick={() => setVer((v) => v + 1)} title="重新加载"><Icon name="refresh" size={14} /> 刷新</button>
+        {doc.path && <a class="vf-btn" href={api.rawUrl(doc.path, false, (doc.mtimeMs || 0) + ver)} target="_blank" rel="noopener noreferrer" title="在浏览器新标签页中打开"><Icon name="external" size={14} /> 新标签页打开</a>}
+        {doc.path && <a class="vf-btn" href={api.rawUrl(doc.path, true)} download={doc.name} title="下载到本地"><Icon name="download" size={14} /> 下载</a>}
+        <div class="sp" />
+        <span class="img-info">{doc.size ? fmtBytes(doc.size) : ''} · {doc.name}</span>
+      </div>
+      <div class="pdf-stage">
+        <iframe key={`${src}&v=${ver}`} src={src} title={doc.name} class="pdf-frame" />
+      </div>
+      <div class="img-foot">PDF 由浏览器内置阅读器显示；若无法显示请点击「新标签页打开」或「下载」。</div>
     </div>
   );
 }

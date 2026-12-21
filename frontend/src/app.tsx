@@ -5,12 +5,14 @@ import { Sash, Toasts, ContextMenu } from './components/common';
 import { Explorer } from './components/Explorer';
 import { StatusBar } from './components/StatusBar';
 import { LayoutView } from './components/Layout';
+import { basePath } from './api';
 
 const loadDialogs = () => import('./components/Dialogs');
 const loadPalette = () => import('./components/Palette');
 const loadSearchPanel = () => import('./components/SearchPanel');
 const loadSidePanels = () => import('./components/SidePanels');
 const loadOutlinePanel = () => import('./components/OutlinePanel');
+const loadTodoPanel = () => import('./components/TodoPanel');
 
 function LazyComponent({ load, name, props }: { load: () => Promise<any>; name: string; props: Record<string, any> }) {
   const [Comp, setComp] = useState<any>(null);
@@ -33,6 +35,9 @@ export function App() {
     const id = window.setTimeout(() => { void loadDialogs(); }, 1800);
     return () => window.clearTimeout(id);
   }, [S.ready]);
+
+  // persist the session when the desktop view unmounts (e.g. window resized into mobile layout)
+  useEffect(() => () => { try { app.saveSessionNow(); } catch { /* ignore */ } }, []);
 
   // open files from the quick-open palette (or absolute path input)
   const openFromPalette = (path: string, opts?: { preview?: boolean; split?: boolean }) => {
@@ -95,10 +100,12 @@ export function App() {
           <button class={`act${S.sidebarOpen && S.sidebarPanel === 'files' ? ' on' : ''}`} title="资源管理器 (Ctrl+Shift+E)" aria-label="资源管理器" onClick={() => act('files')}><Icon name="folder" size={19} /></button>
           <button class={`act${S.sidebarOpen && S.sidebarPanel === 'search' ? ' on' : ''}`} title="全局搜索与替换 (Ctrl+Shift+F / Ctrl+Shift+H)" aria-label="搜索与替换" onClick={() => act('search')}><Icon name="search" size={19} /></button>
           <button class={`act${S.sidebarOpen && S.sidebarPanel === 'outline' ? ' on' : ''}`} title="大纲 (Ctrl+Shift+U)" aria-label="大纲" onClick={() => act('outline')}><Icon name="outline" size={19} /></button>
+          <button class={`act${S.sidebarOpen && S.sidebarPanel === 'todos' ? ' on' : ''}`} title="TODO / FIXME 标记 (Ctrl+Shift+Y)" aria-label="TODO 标记" onClick={() => act('todos')}><Icon name="comment" size={19} /></button>
           <button class={`act${S.sidebarOpen && S.sidebarPanel === 'recent' ? ' on' : ''}`} title="最近文件" aria-label="最近文件" onClick={() => act('recent')}><Icon name="clock" size={19} /></button>
           <button class={`act${S.sidebarOpen && S.sidebarPanel === 'theme' ? ' on' : ''}`} title="颜色主题" aria-label="颜色主题" onClick={() => act('theme')}><Icon name="palette" size={19} /></button>
           <button class={`act${S.sidebarOpen && S.sidebarPanel === 'icontheme' ? ' on' : ''}`} title="文件图标库" aria-label="文件图标库" onClick={() => act('icontheme')}><Icon name="grid" size={19} /></button>
           <div class="flex1" />
+          <button class="act" title="在新页面中打开（全页显示；脱离飞牛窗口 iframe，所有快捷键均可响应）" aria-label="在新页面中打开" onClick={() => { app.saveSessionNow(); window.open(new URL(basePath() + '/', location.origin).href, '_blank', 'noopener'); }}><Icon name="external" size={19} /></button>
           <button class={`act${S.sidebarOpen && S.sidebarPanel === 'settings' ? ' on' : ''}`} title="快速设置（Ctrl+, 打开完整设置）" aria-label="设置" onClick={() => act('settings')} onDblClick={openFullSettings}><Icon name="sliders" size={19} /></button>
         </nav>
 
@@ -106,6 +113,7 @@ export function App() {
           {S.sidebarPanel === 'files' && <div class="vf-panel on"><Explorer app={app} /></div>}
           {S.sidebarPanel === 'search' && <div class="vf-panel on"><LazyComponent load={loadSearchPanel} name="SearchPanel" props={{ app }} /></div>}
           {S.sidebarPanel === 'outline' && <div class="vf-panel on"><LazyComponent load={loadOutlinePanel} name="OutlinePanel" props={{ app }} /></div>}
+          {S.sidebarPanel === 'todos' && <div class="vf-panel on"><LazyComponent load={loadTodoPanel} name="TodoPanel" props={{ app }} /></div>}
           {S.sidebarPanel === 'recent' && <div class="vf-panel on"><LazyComponent load={loadSidePanels} name="RecentPanel" props={{ app }} /></div>}
           {S.sidebarPanel === 'theme' && <div class="vf-panel on"><LazyComponent load={loadSidePanels} name="ThemePanel" props={{ app }} /></div>}
           {S.sidebarPanel === 'icontheme' && <div class="vf-panel on"><LazyComponent load={loadSidePanels} name="IconThemePanel" props={{ app }} /></div>}

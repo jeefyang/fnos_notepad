@@ -1529,3 +1529,42 @@ checkport             = false
   - 新增视口定位工具 `placeFloatingAtPoint` / `placeFloatingByAnchor` / `clampFloating`（`frontend/src/util.ts`）：超出右边界改向左展开，超出下边界改向上展开，并最终夹紧在视口安全边距内。
   - 右键菜单主菜单按指针位置翻转左/上，并限制最大高度可滚动；子菜单改为 `position: fixed`，依据主菜单项与视口实时测量，右侧不足时自动翻到左侧（箭头同步变为 `◂`），下方不足时向上对齐并夹紧。面包屑「···」路径弹窗与资源管理器根目录选择弹窗改为 `position: fixed` 并由锚点矩形自动翻转（`flip-x`/`flip-y`），窗口 resize 时重新计算；修复路径弹窗被 `.crumb-path` 裁剪问题。查找历史下拉、Picker 弹窗、布局菜单补充最大宽高限制。
 - **验证**：`npx tsc --noEmit` 与 `npm run build` 通过；浏览器实测：① 设置→代码片段列出 8 个内置片段，新建「加粗标记」（触发词 `boldtest`、全部语言、正文 `**${1:重点}** ${selection}`）实时预览为 `**重点** 选中文本`，空名称/重复触发词校验生效，编辑/复制/删除与撤销、删除默认片段后「恢复内置示例」补回、刷新后持久化保留；② Markdown 输入 `meeting` + Tab 展开会议模板并替换 `${date}`/`${time}`、首占位符「会议标题」选中，编辑占位符后 Tab 结束于末尾且不误插入 Tab；`test.js` 中输入 `fn` + Tab 生成带缩进的函数骨架，Tab 依次跳转 `name`→`参数`→最终位置；③ 命令面板搜索 `boldtest` 直接出现「插入片段：加粗标记」并插入、`${selection}` 保留选中文本 `demo`；执行「插入代码片段…」打开片段选择器并按当前 JavaScript 语言仅显示 `当前日期时间`/`函数定义`/`加粗标记`，插入 `now` 替换为当前日期时间；④ 右键「代码片段」子菜单按当前语言列出片段并可插入；⑤ 弹窗边界：窄视口（396×1204、420×240）中右键菜单在右/下边缘自动翻转且完整位于视口内，子菜单翻到左侧（箭头 `◂`）、完整可见；面包屑「···」路径弹窗 `flip-x` 且不被裁剪；根目录选择弹窗 `flip-y` 且完整位于视口内；控制台无新增错误。真机行为由用户手动测试。
+
+### 12.23 目录对比、PDF 预览、TODO 面板、Markdown 写作增强、打印/导出 PDF、更多主题、移动端极简模式与图标主题包导入（v0.0.18，2026-12-21）
+
+- **文件与导出增强**：
+  - **目录打包下载**：资源管理器右键目录新增「下载文件夹（zip）」，后端 `archive.rs` 手写 STORE ZIP（UTF-8 文件名、data descriptor），`/api/fs/download` 对目录动态返回 `application/zip` 与 `Content-Disposition` 附件头；大目录可直接流式下载。
+  - **文件夹对比（目录 Diff）**：后端新增 `/api/fs/compare`（`compare.rs`，跳过 `.git`/`node_modules` 等，≤64 MB 文件用 xxh3 快速比对内容），返回 `added`（仅右侧）/`removed`（仅左侧）/`different`（两边内容不同）/`type`（文件与目录类型冲突）及计数；前端资源管理器多选两个目录右键「比较所选文件夹」打开对比弹窗，左右路径可交换、重新比较、筛选「仅看内容不同/显示全部差异」，点击不同文件进入现有 Diff 视图，点击其余条目直接打开文档或目录。
+  - **PDF 预览**：后端 `/api/file/read` 对 PDF 返回 `binary:true,pdf:true,mime:"application/pdf"` 元数据，raw 接口支持内联；前端标签页打开 `.pdf` 时懒加载 `PdfViewer`（iframe `/api/file/raw` 内嵌，支持刷新/新标签页打开/下载）；移动端显示 PDF 卡片（新标签页打开/下载）。
+  - **目录 zip 下载与 PDF 预览**：`backend/src/archive.rs`、`backend/src/compare.rs`、`backend/src/api_fs.rs`、`backend/src/api_file.rs`、`frontend/src/components/previews.tsx`、`frontend/src/components/GroupView.tsx`、`frontend/src/components/Explorer.tsx`、`frontend/src/components/Dialogs.tsx`。
+- **TODO / FIXME 聚合面板**：
+  - 后端新增 `/api/todos`（`todos.rs`，基于 `ignore` 遍历工作区文本文件，扫描 TODO/FIXME/HACK/XXX/BUG，跳过二进制/忽略目录，按文件/行返回位置、列、原文，带总量上限与耗时统计）；前端活动栏新增 TODO 按钮并绑定 `Ctrl+Shift+Y`，面板支持「当前文件 / 工作区」范围（当前文件在前端本地即时扫描，含未保存内容）、可自定义关键词（逗号分隔、防抖）、按文件分组折叠与计数、kind 筛选统计、扫描文件数与耗时显示；点击条目通过 `revealLocation` 跳到对应标签页/行/列并选中标记词，大文件用分页跳转，窄屏自动收起侧栏。
+  - 实现：`backend/src/todos.rs`、`frontend/src/components/TodoPanel.tsx`、`frontend/src/state.ts`（`revealLocation`）、`frontend/src/app.tsx`、`frontend/src/keys.ts`。
+- **Markdown 写作增强**：
+  - 命令面板与编辑器右键新增「Markdown 工具」子菜单：① **插入目录**：按 ATX/setext 标题生成（`<!-- TOC --> … <!-- /TOC -->`，支持替换已有 TOC 区块，代码围栏/frontmatter 内标题忽略）；② **格式化表格**：GFM 表格对齐、按显示宽度对齐（中文/CJK 宽字符按 2 列宽，代码 span 内 `|` 不切分，补齐首尾竖线并保留对齐标记）；③ **链接检查**：检查行内链接/图片、引用式链接定义与使用、本地相对路径存在性（`statBatch`）、同文件锚点 slug；结果弹窗按严重级别列出问题，点击可跳转；④ **粘贴 URL 自动成链接**：Markdown 文档在可编辑普通视图内粘贴剪贴板中的单个 `http(s)://`、`www.` 或 `mailto:` 时自动生成 `[链接文字](url)`（有选区则 `[选中文本](url)`）。
+  - 实现：新增 `frontend/src/markdownTools.ts`（动态 import 独立 chunk）、修改 `frontend/src/editor/controller.ts`（`markdownPasteAutoLink`）、`frontend/src/state.ts`、`frontend/src/commands.ts`、`frontend/src/components/Dialogs.tsx`（`MarkdownIssuesDialog`）、`frontend/src/keys.ts`。
+- **打印 / 导出 PDF**：
+  - 命令面板、编辑器右键、导出弹窗底部新增「打印 / 导出为 PDF…」：在手势内 `window.open('','_blank')` 打开新窗口并先生成占位页，动态加载 `exportDoc.buildExport` 生成与当前主题一致的独立 HTML（Markdown 渲染、KaTeX 公式与 Mermaid SVG 内嵌、图片内嵌），写入新窗口后自动调起 `print()`，用户可在打印对话框选择「另存为 PDF」。
+- **符号路径面包屑与快捷聚焦**：
+  - 新增 `frontend/src/symbolPath.ts`：按 Markdown 标题层级、代码缩进 + 声明（function/class/interface/type/enum/namespace/struct/trait/impl/def/fn/const/方法等）、CSS 选择器生成当前光标所在的符号路径；面包屑在文件段后显示符号段，点击可跳转到该符号行；`Ctrl+Shift+.`（`go.breadcrumb`）聚焦面包屑，`←/→/Home/End` 在路径段间移动，`Enter` 跳转，`Esc` 返回编辑器。
+  - 实现：`frontend/src/symbolPath.ts`、`frontend/src/components/Breadcrumb.tsx`、`frontend/src/state.ts`、`frontend/src/keys.ts`。
+- **导入 VS Code 文件图标主题包与设置备份**：
+  - **图标主题包**：设置→外观与「文件图标库」侧栏、图标主题选择器支持导入 `.vsix` / `.zip`。浏览器端 `iconPackImport.ts` 解析 ZIP（`DecompressionStream('deflate-raw')`）读取 `package.json` 的 `iconTheme` 与 `icon-theme.json`，处理 `iconDefinitions`/`file`/`folder`/`fileExtensions`/`fileNames`/`folderNames`/`fileExtensionsToIcons` 等映射及 SVG `currentColor` 替换，生成图标表存入后端 `iconpacks` CRUD（`$state/iconpacks/<id>.json`）；`themeId = custom:<storeId>`，用于 `settings.fileIconTheme`（`icons/index.tsx` 支持 `isCustomPackId/isIconThemeId`、按需缓存加载自定义包）；管理器列出已导入包（预览、图标数、导入日期）、应用/当前选中、删除（当前主题时回退 `material`），设置备份不包含图标包文件。
+  - **设置/快捷键/代码片段导出与导入备份**：设置→数据与重置新增「备份与迁移」，导出 `fnpad-settings-YYYYMMDD-HHmm.json`（含设置、自定义主题、快捷键覆盖、代码片段、收藏、搜索/替换历史，不含会话、草稿与图标包文件）；导入支持备份封装或裸设置对象，按 `DEFAULT_SETTINGS` 白名单校验合并并确认覆盖，导入后重新打开设置窗口的「数据与重置」页并保留已打开标签页/会话。
+  - 实现：新增 `frontend/src/iconPackImport.ts`、`frontend/src/components/IconPackManager.tsx`；修改 `frontend/src/icons/index.tsx`、`frontend/src/components/iconThemes.ts`、`frontend/src/api.ts`、`frontend/src/types.ts`、`frontend/src/components/SettingsModal.tsx`、`frontend/src/components/SidePanels.tsx`、`frontend/src/components/Dialogs.tsx`、`backend/src/api.rs`、`backend/src/api_state.rs`。
+- **更多内置主题与外观细节**：
+  - 内置主题新增 6 套：`obsidian`、`midnight-blue`、`amber-night`、`violet-dusk`（暗色）与 `paper`、`mint-light`（亮色），全部包含 UI 配色与语法配色，主题选择器与主题管理页自动列出。
+  - 外观设置新增「界面与动效」：界面密度（舒适/紧凑，控制标题栏/标签栏/面包屑/状态栏/资源树/弹窗行高等）、减少动效（关闭过渡、动画、平滑滚动与光标闪烁）、编辑器字间距（0–2 px，CSS 变量 `--editor-ls`）；`html` 上同步 `data-density`、`data-reduce-motion`。
+- **移动端极简模式**：
+  - 新增独立移动端入口 `frontend/src/components/MobileApp.tsx`（约 600 行，`main.tsx` 按 `innerWidth < 768` 与 resize 动态切换，移动端不加载桌面主应用 chunk）：启动并行加载设置/会话/系统信息/根目录，只有轻量依赖。
+  - **默认文件**：URL `?path=`/`?open=` 优先，否则默认显示 PC 端当前会话选中标签页（activeGroup 当前标签，跳过 untitled/diff），再回退最近文件；无文件显示首页（选择文件按钮 + 最近 12 条）。
+  - **只读阅读**：行号 + 文本渲染（大文件分页增量显示）、文件元信息（大小/编码/时间/只读/大文件）、刷新；文件内字符串查找（大小写不敏感子串、高亮 `<mark>`、匹配计数与上一处/下一处跳转、自动展开所需行数）。
+  - **点击编辑**：默认只读，点「编辑」进入 textarea 编辑；未保存状态与取消确认；保存带 `expectedMtimeMs` 冲突检测（冲突时提供「重新加载磁盘版本 / 返回编辑 / 覆盖保存」）；编辑中 900 ms 防抖自动保存草稿（`<5 MB`，页面隐藏/离开时 flush），重新打开发现更新的草稿显示顶部恢复/忽略 banner；只读或超过 `editableLimitBytes` 的文件禁用编辑。
+  - **选择文件**：底部抽屉支持根目录 chips、上级、当前路径、刷新、当前目录筛选、最近打开、目录/文件列表（目录优先自然排序，可进入子目录，选择未保存文件前确认）；图片预览（raw URL）、PDF 卡片、二进制/错误/过大文件卡片与下载/重试。
+  - 操作记录遵循 PC 逻辑：打开文件仅合并更新 `settings.recent`（不修改 PC 会话/标签页），保存写盘与桌面共用历史/草稿机制。
+  - 实现：`frontend/src/components/MobileApp.tsx`、`frontend/src/main.tsx`、`frontend/src/styles.css`（完整 `.mob-*` 样式与安全区适配）。
+- **飞牛窗口一键全页显示**：
+  - 活动栏底部新增「在新页面中打开（全页显示）」按钮，命令面板新增 `file.openInNewPage`：保存会话后 `window.open(basePath() + '/', '_blank', 'noopener')` 脱离飞牛窗口 iframe，规避部分快捷键在 iframe 中无法响应的问题。
+- **首屏包体继续瘦身**：
+  - 预览组件（Markdown/CSV/图片/PDF/二进制）改为 `GroupView` 内按需动态 `import('./previews')`，滚动同步总线抽到 `frontend/src/previewBus.ts`（仅类型导入），Markdown 工具、`MobileApp`、`IconPackManager` 等也均为独立懒加载 chunk；前端构建首屏入口 chunk 约 16.6 KB raw / 7.0 KB gzip，app chunk 约 374.9 KB raw / 124.0 KB gzip，themes 共享 chunk 约 433.9 KB raw / 140.8 KB gzip，移动端 `MobileApp` chunk 仅 19.3 KB raw / 6.8 KB gzip，`previews` 17.1 KB / 6.9 KB gzip，`markdownTools` 8.4 KB / 3.8 KB。
+- **验证**：`npx tsc --noEmit`、`npm run build` 与 WSL `cargo check --target x86_64-unknown-linux-musl` 均通过；后端用 curl 验证目录 zip 可被 `unzip -l/-p` 正常读取、`/api/fs/compare` 返回正确 counts/entries、`/api/todos` 扫描工作区、`/api/iconpacks` CRUD 与 settings 持久化。浏览器实测：① 目录多选右键「比较所选文件夹」打开对比弹窗（1 差异/1 右侧独有/1 左侧独有/1 相同），点击差异行进入 Diff 弹窗；目录右键下载 zip、PDF 标签页 iframe 渲染 `Hello fnpad PDF`；② TODO 面板当前文件扫描 3 处、点击跳行定位，`Ctrl+Shift+Y` 打开面板；③ Markdown TOC/表格格式化/链接检查单测与浏览器右键菜单、问题弹窗、点击定位、粘贴 URL 自动链接；④ 面包屑符号路径随 Markdown 标题层级变化，`Ctrl+Shift+.` 聚焦、方向键移动、Esc 回编辑器，点击符号段跳转；⑤ 打印/导出 PDF 通过命令面板触发后生成含标题/正文/导出样式/打印 CSS 的新窗口 HTML 并调用 `print()`；⑥ 设置备份导出/导入（修改字号/密度/字间距）成功且导入后设置窗口重新打开在数据页；图标主题包导入后行显示当前选中、Explorer 使用自定义图标、删除后自动回退 material；⑦ 6 套新主题可切换（Obsidian `#0a0a0c`、Mint Light `#f4fbf7`），紧凑密度与减少动效/字间距生效并恢复；⑧ 移动端 396×844：默认加载 PC 当前标签页 `note.md`、查找 `todo` 高亮 3 处并上一处/下一处切换、点击编辑修改保存写盘、草稿自动保存/刷新后恢复 banner、取消确认删除草稿、外部修改触发冲突并验证覆盖保存与重新加载磁盘版本、文件抽屉筛选选择 `hello.txt`、图片/PDF/二进制卡片正常。控制台无新增运行错误。真机安装与真机交互由用户手动测试。

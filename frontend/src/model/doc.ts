@@ -44,6 +44,7 @@ export interface DocModel {
   readonly: boolean;
   binary: boolean;
   image: boolean;
+  pdf: boolean;
   mime: string;
   missing: boolean;          // file deleted on disk
   loading: boolean;
@@ -85,7 +86,7 @@ export function createEmptyDoc(untitledName: string, settings: { filesEncoding: 
     key: newDocKey(), path: null, name: untitledName, text: '', savedText: '', dirty: false, mtimeMs: 0, size: 0,
     encoding: settings.filesEncoding === 'utf8' ? 'utf-8' : settings.filesEncoding, encodingName: 'UTF-8', encodingManual: false,
     bom: false, bomManual: false, eol: settings.filesEol === 'crlf' ? 'crlf' : 'lf', eolManual: false, originalEol: 'lf',
-    readonly: false, binary: false, image: false, mime: 'text/plain', missing: false, loading: false, error: null,
+    readonly: false, binary: false, image: false, pdf: false, mime: 'text/plain', missing: false, loading: false, error: null,
     external: false, pinned: false, preview: false, untitled: true, languageOverride: null,
     tabSize: settings.tabSize, insertSpaces: true, indentManual: false, wrapOverride: null, largeMode: 'normal',
     replacementCount: 0, truncated: false, loadedBytes: 0, totalBytes: 0, tailMode: false, tailOffset: 0, createdAt: Date.now(),

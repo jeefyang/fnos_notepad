@@ -24,6 +24,8 @@ export const COMMANDS: CommandDef[] = [
   { id: 'file.info', title: '文件信息', category: '文件' },
   { id: 'file.download', title: '下载当前文件', category: '文件' },
   { id: 'file.export', title: '导出文档（HTML / 纯文本）…', category: '文件', aliases: ['export', 'html', 'pdf', '导出'] },
+  { id: 'file.print', title: '打印 / 导出为 PDF…', category: '文件', aliases: ['print', 'pdf', '打印'] },
+  { id: 'file.openInNewPage', title: '在新页面中打开（全页显示）', category: '文件', aliases: ['new page', 'fullscreen', '全页', '新页面', '新窗口'] },
 
   { id: 'edit.undo', title: '撤销', category: '编辑', keys: [`${mod()}+Z`] },
   { id: 'edit.redo', title: '重做', category: '编辑', keys: [`${mod()}+Y`, `${mod()}+Shift+Z`] },
@@ -85,9 +87,14 @@ export const COMMANDS: CommandDef[] = [
   { id: 'snippet.insert', title: '插入代码片段…', category: '代码片段', aliases: ['snippet', 'template', '片段', '模板'] },
   { id: 'snippet.manage', title: '管理代码片段…', category: '代码片段', aliases: ['snippet', '片段', '模板'] },
 
+  { id: 'md.insertToc', title: 'Markdown: 插入目录（TOC）', category: 'Markdown', aliases: ['toc', '目录', 'markdown'] },
+  { id: 'md.formatTables', title: 'Markdown: 格式化文档中的所有表格', category: 'Markdown', aliases: ['table', '表格', 'markdown'] },
+  { id: 'md.checkLinks', title: 'Markdown: 检查链接与图片', category: 'Markdown', aliases: ['link', '链接', 'check', 'markdown'] },
+
   { id: 'go.line', title: '转到行/列…', category: '转到', keys: [`${mod()}+G`] },
   { id: 'go.symbol', title: '转到符号…', category: '转到', keys: [`${mod()}+Shift+O`] },
   { id: 'go.bracket', title: '转到匹配的括号', category: '转到', keys: [`${mod()}+Shift+\\`] },
+  { id: 'go.breadcrumb', title: '聚焦到面包屑导航', category: '转到', keys: [`${mod()}+Shift+.`], aliases: ['breadcrumb', '面包屑', '路径'] },
   { id: 'go.back', title: '导航后退', category: '转到', keys: ['Alt+ArrowLeft'] },
   { id: 'go.forward', title: '导航前进', category: '转到', keys: ['Alt+ArrowRight'] },
   { id: 'go.nextProblem', title: '下一个问题', category: '转到', keys: ['F8'] },
@@ -102,6 +109,7 @@ export const COMMANDS: CommandDef[] = [
   { id: 'view.toggleSidebar', title: '切换侧栏', category: '视图', keys: [`${mod()}+B`] },
   { id: 'view.explorer', title: '聚焦资源管理器', category: '视图', keys: [`${mod()}+Shift+E`] },
   { id: 'view.outline', title: '显示大纲', category: '视图', keys: [`${mod()}+Shift+U`], aliases: ['outline', 'symbol', '大纲'] },
+  { id: 'view.todos', title: 'TODO / FIXME 标记面板', category: '视图', keys: [`${mod()}+Shift+Y`], aliases: ['todo', 'fixme', '标记', '待办'] },
   { id: 'view.search', title: '全局搜索', category: '视图', keys: [`${mod()}+Shift+F`] },
   { id: 'view.replaceGlobal', title: '全局替换', category: '视图', keys: [`${mod()}+Shift+H`] },
   { id: 'view.searchDetails', title: '切换搜索详情', category: '视图', keys: [`${mod()}+Shift+J`] },

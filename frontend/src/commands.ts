@@ -44,6 +44,8 @@ export type ModalState =
   | { type: 'error'; title: string; message: string; detail?: string }
   | { type: 'batchRename'; paths: string[] }
   | { type: 'batchConvert'; paths: string[] }
+  | { type: 'folderDiff'; left: string; right: string }
+  | { type: 'markdownIssues'; title: string; items: { line: number; column: number; message: string; severity: 'error' | 'warn' | 'info'; text?: string }[] }
   | { type: 'themeEditor' };
 
 export type PickerKind = 'language' | 'encoding' | 'theme' | 'iconTheme' | 'eol' | 'indent' | 'layout' | 'tabOverflow';

@@ -345,6 +345,7 @@ export function Explorer({ app }: { app: AppApi }) {
         { label: '粘贴', shortcut: 'Ctrl+V', disabled: !inClip, onClick: () => void app.pasteInto(dir) },
         { separator: true },
         { label: isFav ? '取消收藏' : '收藏目录', onClick: () => app.toggleFavorite(dir) },
+        { label: '下载文件夹（zip）', onClick: () => app.downloadPath(dir) },
       );
       if (dir !== root) items.push({ label: '设为根目录', onClick: () => void app.openFolderAsRoot(dir) });
       if (!row) items.push({ label: '复制路径', onClick: () => void app.copyPath(dir, 'full') });
@@ -360,6 +361,9 @@ export function Explorer({ app }: { app: AppApi }) {
         { label: '剪切', shortcut: 'Ctrl+X', onClick: () => app.copyEntries(paths, true) },
       );
       if (row) items.push({ label: '复制到…', onClick: () => void app.moveEntriesTo(paths, dir, true) });
+      if (paths.length === 2 && paths.every((p) => { const r = rows.find((x) => x.path === p || x.chain.some((c) => c.path === p)); return r && r.isDir; })) {
+        items.push({ label: '比较所选文件夹', onClick: () => app.openFolderCompare(paths[0], paths[1]) });
+      }
       items.push({ separator: true });
       if (paths.length > 1) {
         items.push({ label: `批量重命名…（${paths.length} 项）`, onClick: () => app.openBatchRename(paths) });

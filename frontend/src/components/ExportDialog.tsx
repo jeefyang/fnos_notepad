@@ -254,6 +254,7 @@ export function ExportDialog({ m, app }: { m: Extract<ModalState, { type: 'expor
         {err && <div class="field-error" role="alert">{err}</div>}
 
         <div class="modal-actions">
+          <button class="vf-btn" title="生成打印页面并打开系统打印对话框，可选择「另存为 PDF」" disabled={busy} onClick={() => { app.closeModal(); void app.printActiveDoc(); }}><Icon name="print" size={13} /> 打印 / 导出 PDF…</button>
           <div class="flex1" />
           <button class="vf-btn" onClick={close} disabled={busy}>取消</button>
           <button class="vf-btn primary" onClick={() => void submit()} disabled={busy || !name.trim() || !dir.trim()}>

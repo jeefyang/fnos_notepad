@@ -567,8 +567,31 @@ pub async fn upload(State(st): State<AppState>, Query(q): Query<UploadQuery>, bo
     })))
 }
 
-// GET /api/fs/download?path=
+// GET /api/fs/download?path=  (files stream raw; directories are packed into a zip)
 pub async fn download(State(st): State<AppState>, Query(q): Query<PathQuery>) -> Result<Response, ApiError> {
+    let p = paths::validate(&st.config, &q.path)?;
+    let meta = fs::metadata(&p)?;
+    if meta.is_dir() {
+        let name = p.file_name().map(|s| s.to_string_lossy().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "folder".into());
+        let p2 = p.clone();
+        let name2 = name.clone();
+        let zip_path = tokio::task::spawn_blocking(move || crate::archive::build_zip(&p2, &name2))
+            .await
+            .map_err(|e| ApiError::internal(format!("打包任务失败：{e}")))??;
+        let file = tokio::fs::File::open(&zip_path).await?;
+        let len = file.metadata().await?.len();
+        let stream = tokio_util::io::ReaderStream::with_capacity(file, 64 * 1024);
+        let _ = tokio::fs::remove_file(&zip_path).await;
+        let mut res = Response::new(Body::from_stream(stream));
+        let h = res.headers_mut();
+        h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
+        h.insert(header::CONTENT_LENGTH, HeaderValue::from_str(&len.to_string()).unwrap_or(HeaderValue::from_static("0")));
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        if let Ok(cd) = HeaderValue::from_str(&crate::api_file::content_disposition(&format!("{name}.zip"), false)) {
+            h.insert(header::CONTENT_DISPOSITION, cd);
+        }
+        return Ok(res);
+    }
     crate::api_file::raw_file(
         State(st),
         Query(crate::api_file::RawQuery { path: q.path, download: Some("1".into()) }),

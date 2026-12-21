@@ -1,6 +1,6 @@
 import type {
-  ApiErrorShape, DraftItem, Entry, ReadRangeResult, ReadTextResult, ReplaceResult, Settings,
-  StatInfo, StateInfo, Sysinfo, TailResult, TrashItem, VersionItem, WriteResult, Eol,
+  ApiErrorShape, DirCompareResult, DraftItem, Entry, IconPackStoredMeta, ReadRangeResult, ReadTextResult, ReplaceResult, Settings,
+  StatInfo, StateInfo, Sysinfo, TailResult, TodoScanResult, TrashItem, VersionItem, WriteResult, Eol,
 } from './types';
 
 declare global {
@@ -171,6 +171,18 @@ export const api = {
   },
 
   watch: (path: string, since = 0) => requestJson<{ path: string; mtimeMs: number; count: number; changed: boolean }>('/api/fs/watch', { query: { path, since }, timeoutMs: 4000 }),
+  downloadUrl: (path: string) => apiUrl('/api/fs/download') + buildQuery({ path }),
+  compareDirs: (left: string, right: string, max?: number) =>
+    requestJson<DirCompareResult>('/api/fs/compare', { query: { left, right, max }, timeoutMs: 120000 }),
+  todos: (path: string, keywords?: string, max?: number, signal?: AbortSignal) =>
+    requestJson<TodoScanResult>('/api/todos', { query: { path, keywords, max }, signal, timeoutMs: 120000 }),
+
+  // imported file icon theme packs
+  iconPacks: () => requestJson<{ packs: IconPackStoredMeta[] }>('/api/iconpacks'),
+  iconPackGet: (id: string) => requestJson<{ id: string; name: string; createdAt: number; pack: unknown }>(`/api/iconpacks/${encodeURIComponent(id)}`, { timeoutMs: 30000 }),
+  iconPackPut: (id: string, body: unknown) =>
+    requestJson<{ ok: boolean; id: string; size: number }>(`/api/iconpacks/${encodeURIComponent(id)}`, { method: 'POST', body, timeoutMs: 60000 }),
+  iconPackDelete: (id: string) => requestJson<{ ok: boolean }>(`/api/iconpacks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // files
   read: (path: string, encoding?: string, signal?: AbortSignal) =>

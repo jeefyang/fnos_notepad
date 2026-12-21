@@ -32,6 +32,8 @@ pub fn router() -> Router<AppState> {
         .route("/fs/copy", post(crate::api_fs::copy_item))
         .route("/fs/upload", post(crate::api_fs::upload))
         .route("/fs/download", get(crate::api_fs::download))
+        .route("/fs/compare", get(crate::compare::compare_dirs))
+        .route("/todos", get(crate::todos::scan))
         .route("/fs/watch", get(crate::api_fs::watch))
         // trash
         .route("/trash", get(crate::api_fs::trash_list))
@@ -52,6 +54,11 @@ pub fn router() -> Router<AppState> {
         .route("/drafts", get(crate::api_state::drafts_list).post(crate::api_state::draft_put).delete(crate::api_state::drafts_clear))
         .route("/drafts/{id}", get(crate::api_state::draft_get).delete(crate::api_state::draft_delete))
         .route("/state/info", get(crate::api_state::state_info))
+        .route("/iconpacks", get(crate::api_state::iconpacks_list))
+        .route(
+            "/iconpacks/{id}",
+            get(crate::api_state::iconpack_get).post(crate::api_state::iconpack_put).delete(crate::api_state::iconpack_delete),
+        )
 }
 
 pub fn fallback_api() -> impl Fn() -> std::future::Ready<Response> + Clone + Send + 'static {

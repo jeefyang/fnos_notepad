@@ -159,7 +159,44 @@ export class EditorController {
         return true;
       }
     }
+    if (this.markdownPasteAutoLink(e)) return true;
     return this.handleMultiCursorPaste(e);
+  }
+
+  /** In Markdown files, pasting a bare URL wraps the selection as [text](url) or inserts a link with a selected placeholder. */
+  private markdownPasteAutoLink(e: ClipboardEvent): boolean {
+    if (this.effectiveLangId() !== 'markdown' || this.doc.readonly || this.doc.largeMode !== 'normal' || this.doc.truncated) return false;
+    const state = this.view.state;
+    if (state.selection.ranges.length !== 1) return false;
+    const text = (e.clipboardData?.getData('text/plain') || '').trim();
+    if (!text || /\s/.test(text)) return false;
+    let url = text;
+    if (/^www\./i.test(text)) url = 'https://' + text;
+    else if (!/^(?:https?:\/\/|mailto:)[^\s]+$/i.test(text)) return false;
+    if (!/^(?:https?:\/\/|mailto:)[^\s]+$/i.test(url)) return false;
+    const r = state.selection.main;
+    const selected = state.sliceDoc(r.from, r.to);
+    let insert: string;
+    let selFrom: number;
+    let selTo: number;
+    if (r.from !== r.to) {
+      const label = selected.replace(/\r?\n/g, ' ').replace(/([\[\]])/g, '\\$1');
+      insert = `[${label}](${url})`;
+      selFrom = r.from + insert.length;
+      selTo = selFrom;
+    } else {
+      const placeholder = '链接文字';
+      insert = `[${placeholder}](${url})`;
+      selFrom = r.from + 1;
+      selTo = r.from + 1 + placeholder.length;
+    }
+    this.view.dispatch({
+      changes: { from: r.from, to: r.to, insert },
+      selection: EditorSelection.range(selFrom, selTo),
+      userEvent: 'input.paste',
+      scrollIntoView: true,
+    });
+    return true;
   }
 
   /** Multi-cursor text paste: "spread" distributes lines one per cursor (remaining cursors share the last line); "full" pastes the whole text at every cursor. */

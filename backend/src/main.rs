@@ -3,6 +3,8 @@ mod api_file;
 mod api_fs;
 mod api_state;
 mod app_state;
+mod archive;
+mod compare;
 mod config;
 mod error;
 mod fsops;
@@ -12,6 +14,7 @@ mod paths;
 mod search;
 mod state;
 mod textcodec;
+mod todos;
 mod web;
 
 use app_state::AppState;

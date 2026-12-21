@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'preact/hooks';
-import { api as apiClient, errorMessage, ApiError } from './api';
+import { api as apiClient, errorMessage, ApiError, basePath } from './api';
 import { encodingLabel } from './components/StatusBar';
 import type { Entry, Settings, TabSession, Eol, LayoutNode, Sysinfo } from './types';
 import { DEFAULT_SETTINGS } from './types';
@@ -195,7 +195,11 @@ export function useApp() {
     r.setProperty('--editor-fs', `${S.settings.fontSize}px`);
     r.setProperty('--editor-lh', `${S.settings.lineHeight}px`);
     r.setProperty('--editor-ff', S.settings.fontFamily);
+    r.setProperty('--editor-ls', `${S.settings.editorLetterSpacing || 0}px`);
     r.setProperty('--sidebar-w', `${S.sidebarWidth}px`);
+    const root = document.documentElement;
+    root.dataset.density = S.settings.uiDensity || 'comfortable';
+    root.dataset.reduceMotion = S.settings.reduceMotion ? '1' : '0';
   };
   const resolveTheme = () => {
     const st = S.settings;
@@ -689,7 +693,7 @@ export function useApp() {
       d.giant = null;
       const r = await apiClient.read(d.path, encParam);
       if (r.binary) {
-        d.binary = true; d.image = !!r.image; d.mime = r.mime || 'application/octet-stream';
+        d.binary = true; d.image = !!r.image; d.pdf = !!r.pdf; d.mime = r.mime || 'application/octet-stream';
         d.size = r.size ?? st.size; d.mtimeMs = r.mtimeMs ?? st.mtimeMs; d.readonly = true;
         d.text = ''; d.savedText = ''; d.dirty = false; d.missing = false; d.loading = false;
         d.largeMode = mode; d.truncated = false;
@@ -699,7 +703,7 @@ export function useApp() {
       d.encoding = r.encoding || 'utf-8'; d.encodingName = r.encodingName || d.encoding;
       d.bom = !!r.bom; d.eol = (r.eol || 'lf') as Eol; d.originalEol = d.eol;
       d.size = r.size ?? d.totalBytes; d.mtimeMs = r.mtimeMs ?? st.mtimeMs; d.readonly = !!r.readonly;
-      d.binary = false; d.image = false; d.mime = r.mime || 'text/plain';
+      d.binary = false; d.image = false; d.pdf = false; d.mime = r.mime || 'text/plain';
       d.replacementCount = r.replacementCount || 0; d.missing = false;
       d.dirty = false; d.loading = false; d.largeMode = mode; d.truncated = false; d.loadedBytes = d.size;
       if (!d.encodingManual) { /* keep detected */ }
@@ -727,7 +731,7 @@ export function useApp() {
     key: path, path, name: basename(path), text: '', savedText: '', dirty: false, mtimeMs: 0, size: 0,
     encoding: t?.encoding || 'utf-8', encodingName: (t?.encoding || 'utf-8').toUpperCase(), encodingManual: !!t?.encodingManual,
     bom: !!t?.bom, bomManual: false, eol: (t?.eol || 'lf') as Eol, eolManual: !!t?.eolManual, originalEol: (t?.eol || 'lf') as Eol,
-    readonly: false, binary: false, image: false, mime: '', missing: false, loading: false, error: null,
+    readonly: false, binary: false, image: false, pdf: false, mime: '', missing: false, loading: false, error: null,
     external: !!t?.external, pinned: !!t?.pinned, preview: !!t?.preview, untitled: false, languageOverride: t?.languageOverride ?? null,
     tabSize: S.settings.tabSize || 4, insertSpaces: true, indentManual: false, wrapOverride: t?.wordWrap ?? null, largeMode: 'normal',
     replacementCount: 0, truncated: false, loadedBytes: 0, totalBytes: 0, tailMode: false, tailOffset: 0, createdAt: Date.now(), giant: null,
@@ -1211,7 +1215,7 @@ export function useApp() {
     if (wasUnloaded && d.text && d.binary === false && !d.image) {
       // nothing else
     }
-    if (!opts.silent && !opts.noTreeReveal) void locateInTree(path, { keepPanel: S.sidebarPanel === 'outline' });
+    if (!opts.silent && !opts.noTreeReveal) void locateInTree(path, { keepPanel: S.sidebarPanel === 'outline' || S.sidebarPanel === 'todos' });
     saveStateOfTab(g, idx);
     scheduleSessionSave();
     force();
@@ -2477,8 +2481,7 @@ export function useApp() {
 
   const downloadPath = (path: string) => {
     const a = document.createElement('a');
-    a.href = apiClient.rawUrl(path, true);
-    a.download = basename(path);
+    a.href = apiClient.downloadUrl(path);
     document.body.appendChild(a); a.click(); a.remove();
   };
 
@@ -3354,6 +3357,10 @@ export function useApp() {
     } catch (e) { notify(`读取失败：${errorMessage(e)}`, 'error'); }
   };
 
+  const openFolderCompare = (left: string, right: string) => {
+    openModal({ type: 'folderDiff', left, right });
+  };
+
   const compareFiles = async (pathA: string, pathB: string) => {
     try {
       const [ra, rb] = await Promise.all([apiClient.read(pathA), apiClient.read(pathB)]);
@@ -3389,6 +3396,131 @@ export function useApp() {
       title: `剪贴板 ↔ ${d?.name || '当前内容'}`, leftTitle: '剪贴板', rightTitle: `当前编辑器内容${d && (d.dirty || d.untitled) ? '（未保存）' : ''}`,
       left: clip, right: cur, readOnly: true,
     });
+  };
+
+  /* ======================= markdown tools / print ======================= */
+
+  const markdownActive = (): { d: DocModel; c: EditorController } | null => {
+    const d = activeDoc();
+    const ce = activeController();
+    const c = ce && !ce.ctrl.destroyed ? ce.ctrl : null;
+    if (!d || !c) { notify('没有打开的文件', 'info', { timeout: 1500 }); return null; }
+    if (d.binary || d.image || d.largeMode === 'giant') { notify('当前文件不支持 Markdown 工具', 'warn', { timeout: 1800 }); return null; }
+    if (langForDoc(d).id !== 'markdown') { notify('该命令仅适用于 Markdown 文件', 'info', { timeout: 1800 }); return null; }
+    return { d, c };
+  };
+
+  const insertMarkdownToc = async () => {
+    const r = markdownActive();
+    if (!r) return;
+    if (r.d.readonly) { notify('当前文件为只读', 'warn', { timeout: 1600 }); return; }
+    const { generateToc } = await import('./markdownTools');
+    const { toc, count } = generateToc(r.c.getText());
+    if (!count) { notify('文档中没有标题，无法生成目录', 'info', { timeout: 1800 }); return; }
+    const snippet = `<!-- TOC -->\n${toc}\n<!-- /TOC -->\n`;
+    r.c.insertText(snippet);
+    r.c.focus();
+    notify(`已插入目录（${count} 个标题）`, 'success', { timeout: 1800 });
+  };
+
+  const formatMarkdownTablesCmd = async () => {
+    const r = markdownActive();
+    if (!r) return;
+    if (r.d.readonly) { notify('当前文件为只读', 'warn', { timeout: 1600 }); return; }
+    const { formatMarkdownTables } = await import('./markdownTools');
+    let tables = 0;
+    let changed = false;
+    const res = r.c.replaceSelectionsOrAll((text) => {
+      const out = formatMarkdownTables(text);
+      tables += out.tables;
+      changed = changed || out.changed;
+      return out.text;
+    });
+    if (!res.ok) { notify(`格式化表格失败：${res.error || '未知错误'}`, 'error'); return; }
+    if (!tables) { notify('没有找到可格式化的 Markdown 表格', 'info', { timeout: 1800 }); return; }
+    if (!changed) { notify(`已检查 ${tables} 个表格，格式已对齐`, 'info', { timeout: 1800 }); return; }
+    notify(`已格式化 ${tables} 个 Markdown 表格`, 'success', { timeout: 1800 });
+  };
+
+  const checkMarkdownLinks = async () => {
+    const r = markdownActive();
+    if (!r) return;
+    const { findBrokenLinks } = await import('./markdownTools');
+    try {
+      const issues = await findBrokenLinks(r.c.getText(), r.d.path || '');
+      const real = issues.filter((i) => i.severity !== 'info');
+      if (!issues.length) { notify('没有发现失效的链接或图片引用', 'success', { timeout: 2000 }); return; }
+      if (!real.length && issues.every((i) => i.severity === 'info')) { notify(issues[0].message, 'info', { timeout: 2600 }); return; }
+      openModal({ type: 'markdownIssues', title: `链接检查：${r.d.name}`, items: issues });
+    } catch (e) { notify(`链接检查失败：${errorMessage(e)}`, 'error'); }
+  };
+
+  const printActiveDoc = async () => {
+    const d = activeDoc();
+    if (!d) { notify('没有可打印的文档', 'info', { timeout: 1500 }); return; }
+    if (d.binary || d.image || d.missing || d.largeMode === 'giant') { notify('当前文件不支持打印 / 导出 PDF', 'warn', { timeout: 1800 }); return; }
+    const win = window.open('', '_blank');
+    if (!win) { notify('浏览器阻止了弹出窗口，请允许本站弹出窗口后重试', 'warn', { timeout: 3000 }); return; }
+    try {
+      win.document.write('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>正在准备打印…</title></head><body style="font-family:system-ui,sans-serif;padding:36px;color:#555;font-size:14px">正在生成打印页面（渲染 Markdown / 图表 / 图片），请稍候…</body></html>');
+      win.document.close();
+    } catch { /* ignore */ }
+    try {
+      const mod = await import('./exportDoc');
+      const lang = langForDoc(d);
+      const isMd = lang.id === 'markdown';
+      const stem = d.name.replace(/\.[A-Za-z0-9]+$/, '') || d.name;
+      const res = await mod.buildExport(d.text, {
+        format: 'html', title: stem, theme: activeTheme(), markdown: isMd,
+        math: isMd && S.settings.markdownMath !== false, mermaid: isMd && S.settings.markdownMermaid !== false,
+        embedImages: true, sourceName: d.name, docPath: d.path,
+      });
+      try {
+        win.document.open();
+        win.document.write(res.content);
+        win.document.close();
+        const doPrint = () => { try { win.focus(); win.print(); } catch { /* ignore */ } };
+        if (win.document.readyState === 'complete') window.setTimeout(doPrint, 250);
+        else win.addEventListener('load', () => window.setTimeout(doPrint, 150), { once: true });
+        notify('已生成打印页面，在打印对话框中选择「另存为 PDF」即可保存 PDF', 'info', { timeout: 3600 });
+        if (res.warnings.length) notify(`打印页面提示：${res.warnings[0]}${res.warnings.length > 1 ? `（另有 ${res.warnings.length - 1} 条）` : ''}`, 'warn', { timeout: 3600 });
+      } catch { notify('无法写入打印页面，可能弹窗已被关闭', 'error'); }
+    } catch (e) {
+      try { win.close(); } catch { /* ignore */ }
+      notify(`生成打印页面失败：${errorMessage(e)}`, 'error');
+    }
+  };
+
+  const revealLocation = async (path: string, line: number, column = 1, selectLength?: number) => {
+    if (!path) return;
+    const targetLine = Math.max(1, line || 1);
+    const targetCol = Math.max(1, column || 1);
+    const ctrl = controllers.get(path)?.ctrl;
+    if (ctrl && !ctrl.destroyed) {
+      // make sure a tab showing this document is active
+      const g = activeGroup();
+      const inActive = g.tabs.some((t, i) => !t.diff && docKeyOfTab(t) === path && i === g.activeTab);
+      if (!inActive) {
+        const localIdx = g.tabs.findIndex((t) => !t.diff && docKeyOfTab(t) === path);
+        if (localIdx >= 0) activateTab(g.id, localIdx);
+        else {
+          let other: { gid: string; idx: number } | null = null;
+          for (const gg of S.groups) {
+            const idx = gg.tabs.findIndex((t) => !t.diff && docKeyOfTab(t) === path);
+            if (idx >= 0) { other = { gid: gg.id, idx }; break; }
+          }
+          if (other) activateTab(other.gid, other.idx);
+          else await openDoc(path, { preview: false });
+        }
+      }
+      const d = S.docs.get(path);
+      const c = controllers.get(path)?.ctrl;
+      if (d?.largeMode === 'giant' && d.giant) giantGotoLine(d, targetLine, targetCol - 1, selectLength);
+      else if (c && !c.destroyed) { c.setCursor(targetLine, targetCol); c.focus(); }
+      force();
+      return;
+    }
+    await openDoc(path, { line: targetLine, column: targetCol, selectLength, preview: false });
   };
 
   /* ======================= diff tab / modal ======================= */
@@ -3530,7 +3662,7 @@ export function useApp() {
       if (sess.sidebar && typeof sess.sidebar === 'object') {
         S.sidebarOpen = sess.sidebar.open !== false;
         S.sidebarWidth = Math.max(180, Math.min(480, Number(sess.sidebar.width) || 248));
-        S.sidebarPanel = typeof sess.sidebar.panel === 'string' && ['files', 'search', 'outline', 'recent', 'theme', 'icontheme', 'settings'].includes(sess.sidebar.panel) ? sess.sidebar.panel : 'files';
+        S.sidebarPanel = typeof sess.sidebar.panel === 'string' && ['files', 'search', 'outline', 'todos', 'recent', 'theme', 'icontheme', 'settings'].includes(sess.sidebar.panel) ? sess.sidebar.panel : 'files';
         if (typeof sess.sidebar.root === 'string' && sess.sidebar.root.startsWith('/')) { S.treeRoot = sess.sidebar.root; }
         S.treeExpanded = new Set(Array.isArray(sess.sidebar.expanded) ? sess.sidebar.expanded.filter((x: any) => typeof x === 'string') : []);
         S.treeScrollTop = Number(sess.sidebar.scrollTop) || 0;
@@ -3893,6 +4025,11 @@ export function useApp() {
       case 'file.info': if (d?.path) showFileInfo(d.path); else if (d) notify(`${d.name} · ${fmtBytes(d.text.length)}（未保存）`, 'info'); break;
       case 'file.download': if (d?.path) downloadPath(d.path); break;
       case 'file.export': if (d) openModal({ type: 'exportDoc', docKey: d.key }); else notify('没有可导出的文档', 'info', { timeout: 1600 }); break;
+      case 'file.print': void printActiveDoc(); break;
+      case 'file.openInNewPage': saveSessionNow(); window.open(new URL(basePath() + '/', location.origin).href, '_blank', 'noopener'); break;
+      case 'md.insertToc': void insertMarkdownToc(); break;
+      case 'md.formatTables': void formatMarkdownTablesCmd(); break;
+      case 'md.checkLinks': void checkMarkdownLinks(); break;
       case 'edit.undo': c?.undo(); break;
       case 'edit.redo': c?.redo(); break;
       case 'edit.find': openFind(false); break;
@@ -3958,6 +4095,7 @@ export function useApp() {
       case 'edit.outdent': c?.execKey('Ctrl-['); break;
       case 'go.line': openModal({ type: 'gotoLine', groupId: S.activeGroup }); break;
       case 'go.symbol': openModal({ type: 'symbols', groupId: S.activeGroup }); break;
+      case 'go.breadcrumb': if (!S.settings.breadcrumbs) notify('面包屑导航已关闭，可在设置 → 外观中开启', 'info', { timeout: 1800 }); else window.dispatchEvent(new CustomEvent('fnpad-focus-breadcrumb')); break;
       case 'go.bracket': c?.execKey('Shift-Ctrl-\\'); break;
       case 'go.back': void navBack(-1); break;
       case 'go.forward': void navBack(1); break;
@@ -3972,6 +4110,7 @@ export function useApp() {
       case 'view.toggleSidebar': toggleSidebar(); break;
       case 'view.explorer': S.sidebarPanel = 'files'; if (S.narrow) S.sidebarOpen = true; else if (!S.sidebarOpen) S.sidebarOpen = true; force(); break;
       case 'view.outline': S.sidebarPanel = 'outline'; S.sidebarOpen = true; force(); break;
+      case 'view.todos': S.sidebarPanel = 'todos'; S.sidebarOpen = true; force(); break;
       case 'view.search': openSearchPanel(false); break;
       case 'view.replaceGlobal': openSearchPanel(true); break;
       case 'view.searchDetails': S.search.showDetails = !S.search.showDetails; force(); break;
@@ -4040,6 +4179,15 @@ export function useApp() {
   };
 
   const openEditorContextMenu = (e: MouseEvent, d: DocModel, _c: EditorController) => {
+    const isMdDoc = langForDoc(d).id === 'markdown';
+    const mdItems: import('./commands').CtxMenuItem[] = isMdDoc ? [{
+      label: 'Markdown 工具', submenu: [
+        { label: '插入目录（TOC）', onClick: () => runCommand('md.insertToc'), disabled: d.readonly || d.largeMode === 'giant' },
+        { label: '格式化文档中的所有表格', onClick: () => runCommand('md.formatTables'), disabled: d.readonly || d.largeMode === 'giant' },
+        { separator: true },
+        { label: '检查链接与图片引用', onClick: () => runCommand('md.checkLinks') },
+      ],
+    }] : [];
     const items: import('./commands').CtxMenuItem[] = [
       { label: '剪切', shortcut: 'Ctrl+X', onClick: () => document.execCommand('cut') },
       { label: '复制', shortcut: 'Ctrl+C', onClick: () => document.execCommand('copy') },
@@ -4084,6 +4232,7 @@ export function useApp() {
         { separator: true },
         { label: '清除所有书签', onClick: () => runCommand('bookmark.clear') },
       ] },
+      ...mdItems,
       (() => {
         const langId = langForDoc(d).id;
         const applicable = (S.settings.snippets || []).filter((s) => snippetApplies(s, langId));
@@ -4105,6 +4254,8 @@ export function useApp() {
       { label: '转到行/列…', shortcut: 'Ctrl+G', onClick: () => openModal({ type: 'gotoLine', groupId: S.activeGroup }) },
       { separator: true },
       { label: '导出文档（HTML / 纯文本）…', onClick: () => runCommand('file.export'), disabled: d.binary || d.image || d.largeMode === 'giant' },
+      { label: '打印 / 导出为 PDF…', onClick: () => runCommand('file.print'), disabled: d.binary || d.image || d.largeMode === 'giant' },
+      { label: '在新页面中打开（全页显示）', onClick: () => runCommand('file.openInNewPage') },
       { separator: true },
       { label: '复制路径', onClick: () => d.path && void copyPath(d.path, 'full') },
       { label: '历史版本…', onClick: () => d.path && openHistory(d.path), disabled: !d.path },
@@ -4121,7 +4272,8 @@ export function useApp() {
     // files
     openDoc, newUntitled, closeTab, closeTabs, closeOtherTabs, closeTabsToRight, closeAllTabs, restoreClosedTab, activateTab, cycleTab, pinTab,
     splitEditor, closeGroup, closeOtherGroups, mergeAllGroups, presetLayout, moveTab, moveTabToNewGroup, focusGroup, focusGroupByIndex,
-    saveDoc, saveAll, openSaveAsForDoc, reloadTabFromDisk, reloadTabFromDiskAny, replaceDocText, compareWithDisk, compareWithDiskForDoc, compareFiles, compareWithClipboard, openDiffModal, confirmLargeDiff, restoreVersionToEditor,
+    saveDoc, saveAll, openSaveAsForDoc, reloadTabFromDisk, reloadTabFromDiskAny, replaceDocText, compareWithDisk, compareWithDiskForDoc, compareFiles, openFolderCompare, compareWithClipboard, openDiffModal, confirmLargeDiff, restoreVersionToEditor,
+    printActiveDoc, insertMarkdownToc, formatMarkdownTablesCmd, checkMarkdownLinks, revealLocation,
     setEncodingForTab, setBomForTab, setEolForTab, setIndentForTab, setLanguageForTab, toggleWordWrapForTab, togglePreviewPane, openHistory, openModalRef: openModal,
     // explorer
     refreshDir, refreshTree, toggleDir, openFolderAsRoot, locateInTree, createEntry, submitInlineEdit, cancelInlineEdit, renameEntry, openBatchRename, openBatchConvert, batchRename, batchConvertFiles, deleteEntries, copyEntries, pasteInto, moveEntriesTo,

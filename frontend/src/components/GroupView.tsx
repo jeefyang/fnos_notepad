@@ -13,9 +13,21 @@ import { FindWidget } from './FindWidget';
 import { LogToolbar } from './LogToolbar';
 import { encodingLabel } from './StatusBar';
 import { fmtBytes } from '../util';
-import { MarkdownPreview, CsvPreview, ImageViewer, BinaryViewer, makeScrollSync } from './previews';
+import { makeScrollSync } from '../previewBus';
 import { StructuredPreview } from './StructuredPreview';
 import { openTabDrag } from './tabDrag';
+
+const loadPreviews = () => import('./previews');
+
+function LazyPreview({ name, props }: { name: string; props: Record<string, any> }) {
+  const [Comp, setComp] = useState<any>(null);
+  useEffect(() => {
+    let alive = true;
+    loadPreviews().then((m) => { if (alive) setComp(() => (m as any)[name]); }).catch(() => {});
+    return () => { alive = false; };
+  }, [name]);
+  return Comp ? <Comp {...props} /> : <div class="preview-loading"><span class="spinner sm" /> 正在加载预览…</div>;
+}
 
 /* ---------------- CodeMirror editor host ---------------- */
 function EditorHost({ app, doc, group, previewOn, scrollSync }: { app: AppApi; doc: DocModel; group: GroupState; previewOn: boolean; scrollSync: ReturnType<typeof makeScrollSync> }) {
@@ -300,16 +312,16 @@ function MarkdownPane({ doc, text, scrollSync, width, onWidth, isMd, structured,
   return (
     <section class="vf-preview" ref={wrapRef} style={{ width: width < 1 ? `${Math.round(width * 100)}%` : `${width}px` }}>
       {isMd
-        ? <MarkdownPreview doc={doc} initialText={text} scrollSync={scrollSync} theme={theme} math={math} mermaid={mermaid} editable={editable} onEditText={onEditText} />
+        ? <LazyPreview name="MarkdownPreview" props={{ doc, initialText: text, scrollSync, theme, math, mermaid, editable, onEditText }} />
         : structured
           ? <StructuredPreview doc={doc} text={text} kind={structured} onJumpLine={(line) => {
             const ev = new CustomEvent('fnpad-goto-line', { detail: { key: doc.key, line } });
             window.dispatchEvent(ev);
           }} />
-          : <CsvPreview doc={doc} text={text} editable={editable} onChange={onEditText} onJumpLine={(line) => {
+          : <LazyPreview name="CsvPreview" props={{ doc, text, editable, onChange: onEditText, onJumpLine: (line: number) => {
             const ev = new CustomEvent('fnpad-goto-line', { detail: { key: doc.key, line } });
             window.dispatchEvent(ev);
-          }} />}
+          } }} />}
       <div class="preview-sash" title="拖动调整预览宽度（双击复位）"
         onPointerDown={(e) => {
           e.preventDefault();
@@ -386,7 +398,7 @@ function ImagePane({ app, doc }: { app: AppApi; doc: DocModel }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   useEffect(() => { app.S.imageInfo = info; void doc; }, [info]);
-  return <ImageViewer doc={doc} onInfo={setInfo} />;
+  return <LazyPreview name="ImageViewer" props={{ doc, onInfo: setInfo }} />;
 }
 
 /* ---------------- Editor group ---------------- */
@@ -515,7 +527,7 @@ export function GroupView({ app, group }: { app: AppApi; group: GroupState }) {
       );
     }
     if (doc.binary) {
-      return doc.image ? <ImagePane app={app} doc={doc} /> : <BinaryViewer doc={doc} />;
+      return doc.image ? <ImagePane app={app} doc={doc} /> : doc.pdf ? <LazyPreview name="PdfViewer" props={{ doc }} /> : <LazyPreview name="BinaryViewer" props={{ doc }} />;
     }
     const editorEl = showEditor ? (
       <>

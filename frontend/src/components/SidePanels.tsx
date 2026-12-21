@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import type { AppApi } from '../state';
 import { FileIcon, Icon, ICON_PACK_META, packPreviews, packSource } from '../icons';
 import { switchIconTheme } from './iconThemes';
+import { IconPackManager } from './IconPackManager';
 import { BUILTIN_THEMES, withCustomThemes } from '../themes';
 import { basename, fmtBytes, relTime, relativePath } from '../util';
 import { Toggle } from './common';
@@ -137,6 +138,7 @@ export function IconThemePanel({ app }: { app: AppApi }) {
           {cur === 'none' && <span class="ip-check"><Icon name="check" size={13} /></span>}
         </button>
       </div>
+      <div class="iconpack-panel-foot"><IconPackManager app={app} mode="panel" /></div>
       <div class="sr-foot">文件与文件夹图标 · 亮/暗主题自动适配 · 即时生效</div>
     </>
   );

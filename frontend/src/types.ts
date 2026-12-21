@@ -61,6 +61,7 @@ export interface StatInfo {
 export interface ReadTextResult {
   binary: boolean;
   image: boolean;
+  pdf?: boolean;
   mime: string;
   text: string | null;
   path?: string;
@@ -188,7 +189,7 @@ export interface ApiErrorShape {
 
 /* ---------------- settings ---------------- */
 export type Appearance = 'dark' | 'light' | 'system';
-export type FileIconThemeId = 'material' | 'vscode' | 'catppuccin' | 'great' | 'symbols' | 'none';
+export type FileIconThemeId = string;
 
 export interface Settings {
   appearance: Appearance;
@@ -267,6 +268,9 @@ export interface Settings {
   seedFindFromSelection: boolean;
   markdownMath: boolean;
   markdownMermaid: boolean;
+  uiDensity: 'comfortable' | 'compact';
+  reduceMotion: boolean;
+  editorLetterSpacing: number;
   snippets: SnippetDef[];
 }
 
@@ -413,6 +417,9 @@ export const DEFAULT_SETTINGS: Settings = {
   seedFindFromSelection: true,
   markdownMath: true,
   markdownMermaid: true,
+  uiDensity: 'comfortable',
+  reduceMotion: false,
+  editorLetterSpacing: 0,
   snippets: DEFAULT_SNIPPETS.map((s) => ({ ...s })),
 };
 
@@ -488,4 +495,52 @@ export interface TreeNode {
   depth: number;
   chain?: string[];
   chainPaths?: string[];
+}
+
+export interface DirCompareEntry {
+  rel: string;
+  status: 'added' | 'removed' | 'different' | 'type';
+  leftPath?: string | null;
+  rightPath?: string | null;
+  leftSize?: number | null;
+  rightSize?: number | null;
+  leftMtimeMs?: number | null;
+  rightMtimeMs?: number | null;
+  leftIsDir?: boolean | null;
+  rightIsDir?: boolean | null;
+}
+
+export interface DirCompareResult {
+  left: string;
+  right: string;
+  entries: DirCompareEntry[];
+  counts: { same: number; added: number; removed: number; different: number };
+  truncated: boolean;
+}
+
+export interface TodoItem {
+  path: string;
+  name: string;
+  line: number;
+  column: number;
+  kind: string;
+  text: string;
+}
+
+export interface TodoScanResult {
+  root: string;
+  items: TodoItem[];
+  total: number;
+  truncated: boolean;
+  scannedFiles: number;
+  elapsedMs: number;
+}
+
+export interface IconPackStoredMeta {
+  id: string;
+  name: string;
+  icons: number;
+  createdAt: number;
+  size: number;
+  previews?: [string, string][];
 }

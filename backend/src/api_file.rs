@@ -23,7 +23,7 @@ pub struct ReadQuery {
     pub bom: Option<String>,
 }
 
-fn content_disposition(filename: &str, inline: bool) -> String {
+pub(crate) fn content_disposition(filename: &str, inline: bool) -> String {
     let kind = if inline { "inline" } else { "attachment" };
     let ascii: String = filename
         .chars()
@@ -66,6 +66,29 @@ pub async fn read_file(State(st): State<AppState>, Query(q): Query<ReadQuery>) -
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
     let name = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+
+    // PDF: served via raw viewer; return binary metadata without reading contents
+    if textcodec::ext_lower(&name) == "pdf" {
+        let mut head = vec![0u8; size.min(4096) as usize];
+        if let Ok(mut f) = fs::File::open(&p) {
+            let _ = f.read_exact(&mut head);
+        }
+        let is_pdf = head.starts_with(b"%PDF-") || textcodec::ext_lower(&name) == "pdf";
+        if is_pdf {
+            return Ok(Json(json!({
+                "path": p.to_string_lossy(),
+                "name": name,
+                "size": size,
+                "mtimeMs": mtime,
+                "binary": true,
+                "image": false,
+                "pdf": true,
+                "mime": "application/pdf",
+                "text": null,
+            }))
+            .into_response());
+        }
+    }
 
     // Image by extension + magic
     let ext_mime = {
@@ -326,7 +349,7 @@ pub async fn raw_file(State(st): State<AppState>, Query(q): Query<RawQuery>, hea
     h.insert(header::CONTENT_LENGTH, HeaderValue::from_str(&len.to_string()).unwrap_or(HeaderValue::from_static("0")));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     let is_image = textcodec::ext_lower(&name);
-    let inline_ok = matches!(is_image.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "ico" | "avif");
+    let inline_ok = matches!(is_image.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "ico" | "avif" | "pdf");
     if let Ok(cd) = HeaderValue::from_str(&content_disposition(&name, inline_ok && !download)) {
         h.insert(header::CONTENT_DISPOSITION, cd);
     }
