@@ -201,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "fnpad-backend"
-version = "0.0.19"
+version = "1.0.5"
 dependencies = [
  "axum",
  "chardetng",

@@ -1,14 +1,46 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Entry, Settings, Eol } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
 import { api, errorMessage, ApiError } from '../api';
 import { FileIcon, Icon } from '../icons';
 import { withCustomThemes, applyThemeVars, type ThemeDefinition } from '../themes';
 import { basename, dirname, fmtBytes, fmtDateTime, naturalCompare } from '../util';
+import { mobileFitScale } from '../mobileDetect';
+import { ENCODINGS, encodingOptionLabel } from '../encodings';
+import { MOBILE_LANGS, detectMobileLang, getMobileLang, highlightMobileLines, highlightMobileLinesSync } from '../mobileHighlight';
 
 const VISIBLE_STEP = 600;
 const MAX_MATCHES = 1500;
+const EDIT_SYNC_HIGHLIGHT_CHARS = 32 * 1024;
 const DRAFT_MAX = 5 * 1024 * 1024;
+const LANG_PREF_KEY = 'fnpad.mobile.languageOverrides';
+
+function loadLangPref(path: string): string | null {
+  if (!path) return null;
+  try {
+    const all = JSON.parse(localStorage.getItem(LANG_PREF_KEY) || '{}');
+    const id = all && typeof all === 'object' ? all[path] : null;
+    return typeof id === 'string' && getMobileLang(id) ? id : null;
+  } catch { return null; }
+}
+
+function saveLangPref(path: string, id: string | null) {
+  if (!path) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(LANG_PREF_KEY) || '{}');
+    const next = all && typeof all === 'object' && !Array.isArray(all) ? { ...all } : {};
+    if (id) next[path] = id; else delete next[path];
+    localStorage.setItem(LANG_PREF_KEY, JSON.stringify(next));
+  } catch { /* ignore */ }
+}
+
+function fileMetaFromRead(r: any, p: string): FileMeta {
+  return {
+    path: r.path || p, name: r.name || basename(r.path || p), size: r.size || 0, mtimeMs: r.mtimeMs || 0,
+    encoding: r.encoding || 'utf-8', encodingName: r.encodingName || '', bom: !!r.bom, eol: r.eol || 'lf',
+    readonly: !!r.readonly, binary: !!r.binary, image: !!r.image, pdf: !!r.pdf,
+  };
+}
 
 function deepMerge(base: any, over: any): any {
   if (over === undefined || over === null) return base;
@@ -65,6 +97,34 @@ function pcSelectedPath(sess: any): string {
   return '';
 }
 
+function scrollTextareaToSelection(ta: HTMLTextAreaElement, text: string, start: number, end: number) {
+  const cs = window.getComputedStyle(ta);
+  const mirror = document.createElement('div');
+  mirror.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden;pointer-events:none;';
+  mirror.style.width = `${ta.clientWidth}px`;
+  mirror.style.fontFamily = cs.fontFamily;
+  mirror.style.fontSize = cs.fontSize;
+  mirror.style.lineHeight = cs.lineHeight;
+  mirror.style.letterSpacing = cs.letterSpacing;
+  mirror.style.whiteSpace = 'pre-wrap';
+  mirror.style.overflowWrap = 'anywhere';
+  mirror.style.wordBreak = cs.wordBreak;
+  mirror.style.tabSize = cs.tabSize;
+  mirror.style.padding = cs.padding;
+  mirror.style.boxSizing = cs.boxSizing;
+  mirror.textContent = text.slice(0, start);
+  const mark = document.createElement('span');
+  mark.textContent = text.slice(start, Math.max(end, start + 1)) || ' ';
+  mirror.appendChild(mark);
+  document.body.appendChild(mirror);
+  const top = mark.offsetTop;
+  mirror.remove();
+  const lineH = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.65;
+  const target = top - Math.max(0, (ta.clientHeight - lineH) / 2);
+  const max = Math.max(0, ta.scrollHeight - ta.clientHeight);
+  ta.scrollTop = Math.min(max, Math.max(0, target));
+}
+
 interface FileMeta {
   path: string;
   name: string;
@@ -85,6 +145,7 @@ interface PendingDraft { text: string; savedAt: number }
 export function MobileApp() {
   const [ready, setReady] = useState(false);
   const [bootErr, setBootErr] = useState<string | null>(null);
+  const [fit, setFit] = useState(() => ({ scale: mobileFitScale(), w: window.innerWidth, h: window.innerHeight }));
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const settingsRef = useRef<Settings>(DEFAULT_SETTINGS);
   const [roots, setRoots] = useState<{ name: string; path: string }[]>([]);
@@ -106,6 +167,8 @@ export function MobileApp() {
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  const editHlInnerRef = useRef<HTMLDivElement>(null);
+  const findInputRef = useRef<HTMLInputElement>(null);
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -119,6 +182,17 @@ export function MobileApp() {
   const [query, setQuery] = useState('');
   const [matchIdx, setMatchIdx] = useState(0);
   const [visibleCount, setVisibleCount] = useState(VISIBLE_STEP);
+  const [langOverride, setLangOverride] = useState<string | null>(null);
+  const [encodingOverride, setEncodingOverride] = useState<string | null>(null);
+  const [optionSheet, setOptionSheet] = useState<'lang' | 'enc' | null>(null);
+  const [optionFilter, setOptionFilter] = useState('');
+  const [hlLines, setHlLines] = useState<string[] | null>(null);
+  const [editHl, setEditHl] = useState<{ text: string; lang: string; lines: string[] } | null>(null);
+  const [pullDist, setPullDist] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const pullState = useRef({ baseY: 0, active: false, pulling: false, fromOuter: false, dist: 0 });
+  const readerRef = useRef<HTMLDivElement>(null);
+  const codeRef = useRef<HTMLDivElement>(null);
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [browseDir, setBrowseDir] = useState('/');
@@ -126,6 +200,12 @@ export function MobileApp() {
   const [browseLoading, setBrowseLoading] = useState(false);
   const [browseErr, setBrowseErr] = useState<string | null>(null);
   const [browseFilter, setBrowseFilter] = useState('');
+  const [browseTab, setBrowseTab] = useState<'dir' | 'recent'>('dir');
+  const [newDialog, setNewDialog] = useState<'file' | 'folder' | null>(null);
+  const [newName, setNewName] = useState('');
+  const [newErr, setNewErr] = useState<string | null>(null);
+  const [newBusy, setNewBusy] = useState(false);
+  const newInputRef = useRef<HTMLInputElement>(null);
   const browseSeq = useRef(0);
   const openSeq = useRef(0);
 
@@ -170,6 +250,24 @@ export function MobileApp() {
     })();
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // fnOS mobile WebView may provide a desktop-width layout viewport and scale the page down;
+  // zoom back up so text and touch targets stay at phone size.
+  useEffect(() => {
+    const update = () => {
+      const scale = mobileFitScale();
+      setFit({ scale, w: window.innerWidth, h: window.innerHeight });
+    };
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    window.visualViewport?.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('orientationchange', update);
+      window.visualViewport?.removeEventListener('resize', update);
+    };
   }, []);
 
   // system appearance changes while "跟随系统"
@@ -217,7 +315,7 @@ export function MobileApp() {
 
   /* ---------- open / close file ---------- */
 
-  const openFile = async (p: string, opts: { keepUrl?: boolean } = {}) => {
+  const openFile = async (p: string, opts: { keepUrl?: boolean; edit?: boolean } = {}) => {
     if (!p) return;
     const seq = ++openSeq.current;
     setLoadingDoc(true);
@@ -231,21 +329,27 @@ export function MobileApp() {
     setQuery('');
     setMatchIdx(0);
     setVisibleCount(VISIBLE_STEP);
+    setLangOverride(null);
+    setEncodingOverride(null);
+    setOptionSheet(null);
+    setHlLines(null);
     try {
       const r = await api.read(p);
       if (seq !== openSeq.current) return;
       const npath = r.path || p;
-      const m: FileMeta = {
-        path: npath, name: r.name || basename(npath), size: r.size || 0, mtimeMs: r.mtimeMs || 0,
-        encoding: r.encoding || 'utf-8', encodingName: r.encodingName || '', bom: !!r.bom, eol: r.eol || 'lf',
-        readonly: !!r.readonly, binary: !!r.binary, image: !!r.image, pdf: !!r.pdf,
-      };
+      const m = fileMetaFromRead(r, npath);
       pathRef.current = npath;
       setPath(npath);
       setMeta(m);
+      setLangOverride(loadLangPref(npath));
       const txt = r.text ?? '';
       setText(txt);
       setDraftText(txt);
+      if (opts.edit && !m.binary && !m.readonly && !(settingsRef.current.editableLimitBytes > 0 && m.size > settingsRef.current.editableLimitBytes)) {
+        setDirty(false);
+        setEditing(true);
+        window.setTimeout(() => { editorRef.current?.focus(); }, 80);
+      }
       setLoadingDoc(false);
       if (!opts.keepUrl) {
         try {
@@ -275,6 +379,138 @@ export function MobileApp() {
       setMeta({ path: p, name: basename(p), size: 0, mtimeMs: 0, encoding: 'utf-8', encodingName: '', bom: false, eol: 'lf', readonly: true, binary: true, image: false, pdf: false });
       setText(''); setDraftText(''); setLoadErr(errorMessage(e)); setLoadingDoc(false);
     }
+  };
+
+  const reloadWithEncoding = async (encId: string) => {
+    const p = pathRef.current;
+    if (!p) return;
+    setOptionSheet(null);
+    const seq = ++openSeq.current;
+    setLoadingDoc(true);
+    setLoadErr(null);
+    setPendingDraft(null);
+    try {
+      const r = await api.read(p, encId === 'auto' ? undefined : encId);
+      if (seq !== openSeq.current) return;
+      const npath = r.path || p;
+      const m = fileMetaFromRead(r, npath);
+      pathRef.current = npath;
+      setPath(npath);
+      setMeta(m);
+      const txt = r.text ?? '';
+      setText(txt);
+      setDraftText(txt);
+      setDirty(false);
+      setEditing(false);
+      setConflict(false);
+      setSaveErr(null);
+      setVisibleCount(VISIBLE_STEP);
+      setEncodingOverride(encId === 'auto' ? null : encId);
+      flash(encId === 'auto' ? `已恢复自动探测：${m.encodingName || m.encoding}` : `已按 ${encodingOptionLabel(encId)} 重新读取`, 1800);
+    } catch (e) {
+      if (seq !== openSeq.current) return;
+      flash(`编码切换失败：${errorMessage(e)}`, 2800);
+    } finally {
+      if (seq === openSeq.current) setLoadingDoc(false);
+    }
+  };
+
+  const chooseLang = (id: string | null) => {
+    setLangOverride(id);
+    saveLangPref(pathRef.current, id);
+    setOptionSheet(null);
+    const name = id ? (getMobileLang(id)?.name || id) : '自动检测';
+    flash(`语法高亮：${name}`, 1600);
+  };
+
+  const pickEncoding = (id: string) => {
+    if (editing && dirty && !window.confirm('切换编码将重新读取磁盘内容并放弃未保存的修改，继续吗？')) return;
+    void reloadWithEncoding(id);
+  };
+
+  const refreshCurrent = async () => {
+    const p = pathRef.current;
+    if (!p) return;
+    setRefreshing(true);
+    const seq = ++openSeq.current;
+    try {
+      const r = await api.read(p, encodingOverride ?? undefined);
+      if (seq !== openSeq.current) return;
+      const npath = r.path || p;
+      const m = fileMetaFromRead(r, npath);
+      pathRef.current = npath;
+      setPath(npath);
+      setMeta(m);
+      const txt = r.text ?? '';
+      setText(txt);
+      setDraftText(txt);
+      setDirty(false);
+      setEditing(false);
+      setConflict(false);
+      setSaveErr(null);
+      setPendingDraft(null);
+      setVisibleCount(VISIBLE_STEP);
+      flash('已刷新', 1300);
+    } catch (e) {
+      if (seq !== openSeq.current) return;
+      flash(`刷新失败：${errorMessage(e)}`, 2600);
+    } finally {
+      if (seq === openSeq.current) { setRefreshing(false); setPullDist(0); }
+    }
+  };
+
+  const onPullTouchStart = (e: any) => {
+    const code = codeRef.current;
+    if (refreshing || !code) return;
+    const target = e.target as Element | null;
+    if (target?.closest?.('button,a,input,textarea')) return;
+    const inCode = code.contains(target);
+    const inBar = !!target?.closest?.('.mob-bar');
+    const inOuter = !!readerRef.current?.contains(target) && !inCode;
+    if (!inCode && !inBar && !inOuter) return;
+    const t = e.touches?.[0];
+    if (!t) return;
+    const fromOuter = !inCode;
+    const pulling = fromOuter || code.scrollTop <= 0;
+    pullState.current = { baseY: t.clientY, active: true, pulling, fromOuter, dist: 0 };
+  };
+  const onPullTouchMove = (e: any) => {
+    const st = pullState.current;
+    if (!st.active) return;
+    const code = codeRef.current;
+    const t = e.touches?.[0];
+    if (!code || !t) return;
+    if (!st.fromOuter) {
+      if (code.scrollTop > 0) {
+        if (st.pulling) {
+          st.pulling = false; st.dist = 0; setPullDist(0);
+        }
+        return;
+      }
+      if (!st.pulling) {
+        st.pulling = true; st.baseY = t.clientY; st.dist = 0; setPullDist(0);
+        return;
+      }
+    }
+    const dy = t.clientY - st.baseY;
+    if (dy <= 0) {
+      if (st.dist) { st.dist = 0; setPullDist(0); }
+      return;
+    }
+    const d = Math.min(92, dy * 0.55);
+    st.dist = d;
+    setPullDist(d);
+    if (d > 4 && e.cancelable) e.preventDefault();
+  };
+  const onPullTouchEnd = () => {
+    const st = pullState.current;
+    if (!st.active) return;
+    st.active = false;
+    const d = st.dist;
+    st.pulling = false;
+    st.dist = 0;
+    setPullDist(0);
+    if (d >= 56) void refreshCurrent();
   };
 
   const leaveCurrent = (): boolean => {
@@ -385,11 +621,25 @@ export function MobileApp() {
     if (pickerOpen && browseDir) loadBrowseDir(browseDir);
   }, [pickerOpen, browseDir, loadBrowseDir]);
 
+  useEffect(() => {
+    if (!queryOpen) return;
+    const id = window.setTimeout(() => { findInputRef.current?.focus(); }, 60);
+    return () => window.clearTimeout(id);
+  }, [queryOpen]);
+
+  const closeFind = () => {
+    setQueryOpen(false);
+    setQuery('');
+    setMatchIdx(0);
+    if (editing) window.setTimeout(() => { editorRef.current?.focus(); }, 40);
+  };
+
   const openPicker = () => {
     if (!leaveCurrent()) return;
     const curDir = pathRef.current ? dirname(pathRef.current) : '';
     const valid = curDir && roots.some((r) => curDir === r.path || curDir.startsWith(r.path.replace(/\/+$/, '') + '/'));
     setBrowseFilter('');
+    setBrowseTab('dir');
     const dir = curDir && valid ? curDir : (defaultRoot || '/');
     if (dir === browseDir) loadBrowseDir(dir); else setBrowseDir(dir);
     setPickerOpen(true);
@@ -401,17 +651,128 @@ export function MobileApp() {
     return browseEntries.filter((e) => e.name.toLowerCase().includes(q));
   }, [browseEntries, browseFilter]);
 
+  const filteredRecent = useMemo(() => {
+    const q = browseFilter.trim().toLowerCase();
+    if (!q) return recent;
+    return recent.filter((p) => basename(p).toLowerCase().includes(q));
+  }, [recent, browseFilter]);
+
+  const openNewDialog = (kind: 'file' | 'folder') => {
+    setNewName(kind === 'file' ? '未命名.md' : '新建文件夹');
+    setNewErr(null);
+    setNewBusy(false);
+    setNewDialog(kind);
+  };
+
+  useEffect(() => {
+    if (!newDialog) return;
+    const id = window.setTimeout(() => {
+      const el = newInputRef.current;
+      if (el) { el.focus(); el.select(); }
+    }, 80);
+    return () => window.clearTimeout(id);
+  }, [newDialog]);
+
+  const submitNewEntry = async () => {
+    if (!newDialog || newBusy) return;
+    const name = newName.trim();
+    if (!name) { setNewErr('名称不能为空'); return; }
+    if (name === '.' || name === '..') { setNewErr('名称无效'); return; }
+    if (/[\/\\:*?"<>|]/.test(name)) { setNewErr('名称不能包含 / \\ : * ? " < > |'); return; }
+    if (name.length > 255) { setNewErr('名称过长'); return; }
+    if (newDialog === 'file' && !leaveCurrent()) return;
+    setNewBusy(true);
+    setNewErr(null);
+    try {
+      if (newDialog === 'file') {
+        const r = await api.createFile(browseDir, name, '');
+        await loadBrowseDir(browseDir);
+        setNewDialog(null);
+        setBrowseFilter('');
+        setPickerOpen(false);
+        await openFile(r.path, { edit: true });
+        flash(`已新建文件：${name}`, 1600);
+      } else {
+        const r = await api.mkdir(browseDir, name);
+        await loadBrowseDir(browseDir);
+        setNewDialog(null);
+        setBrowseFilter('');
+        flash(`已新建文件夹：${basename(r.path || name)}`, 1600);
+      }
+    } catch (e) {
+      setNewErr(errorMessage(e));
+    } finally {
+      setNewBusy(false);
+    }
+  };
+
   /* ---------- reading view / search ---------- */
 
   const lines = useMemo(() => (text ? text.split('\n') : []), [text]);
+  const activeText = editing ? draftText : text;
+  const activeLines = useMemo(() => (activeText ? activeText.split('\n') : []), [activeText]);
+  const langFileName = meta?.name || (path ? basename(path) : '');
+  const effectiveLangId = langOverride || detectMobileLang(langFileName, lines[0] || '');
+  const effectiveLang = getMobileLang(effectiveLangId) || getMobileLang('plaintext');
+
+  useEffect(() => {
+    let alive = true;
+    setHlLines(null);
+    if (!text || !meta || meta.binary || meta.image || meta.pdf || loadErr || !effectiveLang?.hljs) return;
+    const source = lines.slice(0, visibleCount).join('\n');
+    void highlightMobileLines(source, effectiveLangId).then((arr) => { if (alive) setHlLines(arr); }).catch(() => {});
+    return () => { alive = false; };
+  }, [text, meta?.binary, meta?.image, meta?.pdf, loadErr, effectiveLangId, effectiveLang?.hljs, visibleCount, lines]);
+
+  useLayoutEffect(() => {
+    let alive = true;
+    if (!editing || !meta || meta.binary || meta.image || meta.pdf || loadErr || !effectiveLang?.hljs || !draftText) {
+      setEditHl(null);
+      return;
+    }
+    const src = draftText;
+    const lang = effectiveLangId;
+    const apply = (lines: string[] | null) => {
+      if (!alive || !lines) return;
+      setEditHl({ text: src, lang, lines });
+    };
+    if (src.length <= EDIT_SYNC_HIGHLIGHT_CHARS) {
+      const sync = highlightMobileLinesSync(src, lang);
+      if (sync) {
+        setEditHl({ text: src, lang, lines: sync });
+        return () => { alive = false; };
+      }
+      void highlightMobileLines(src, lang).then(apply).catch(() => {});
+      return () => { alive = false; };
+    }
+    const id = window.setTimeout(() => {
+      void highlightMobileLines(src, lang).then(apply).catch(() => {});
+    }, 140);
+    return () => { alive = false; window.clearTimeout(id); };
+  }, [editing, draftText, effectiveLangId, effectiveLang?.hljs, meta?.binary, meta?.image, meta?.pdf, loadErr]);
+
+  useLayoutEffect(() => {
+    const ta = editorRef.current;
+    const inner = editHlInnerRef.current;
+    if (ta && inner) inner.style.transform = `translateY(${-ta.scrollTop}px)`;
+  }, [editHl, editing]);
+
+  const editHlActive = !!(editing && effectiveLang?.hljs && editHl && editHl.text === draftText && editHl.lang === effectiveLangId);
+
+  const filteredLangOptions = useMemo(() => {
+    const q = optionFilter.trim().toLowerCase();
+    if (!q) return MOBILE_LANGS;
+    return MOBILE_LANGS.filter((l) => l.id.includes(q) || l.name.toLowerCase().includes(q) || l.exts.some((e) => e.includes(q)));
+  }, [optionFilter]);
+
   const searchData = useMemo(() => {
     const byLine = new Map<number, { start: number; end: number; idx: number }[]>();
     const flat: { line: number; start: number; end: number; idx: number }[] = [];
     if (!query) return { byLine, flat, total: 0, capped: false, queryLen: 0 };
     const ql = query.toLowerCase();
     let capped = false;
-    for (let li = 0; li < lines.length; li++) {
-      const low = lines[li].toLowerCase();
+    for (let li = 0; li < activeLines.length; li++) {
+      const low = activeLines[li].toLowerCase();
       let from = 0;
       while (from <= low.length - ql.length) {
         const at = low.indexOf(ql, from);
@@ -426,7 +787,7 @@ export function MobileApp() {
       if (capped) break;
     }
     return { byLine, flat, total: flat.length, capped, queryLen: ql.length };
-  }, [lines, query]);
+  }, [activeLines, query]);
 
   const jumpToMatch = useCallback((next: number) => {
     const flat = searchData.flat;
@@ -434,21 +795,39 @@ export function MobileApp() {
     const ni = ((next % flat.length) + flat.length) % flat.length;
     setMatchIdx(ni);
     const m = flat[ni];
-    if (m) {
-      const need = m.line + 1;
-      setVisibleCount((vc) => (need > vc ? Math.min(lines.length, Math.ceil((need + 80) / VISIBLE_STEP) * VISIBLE_STEP) : vc));
-      window.setTimeout(() => {
-        const el = document.querySelector(`[data-mob-match="${ni}"]`);
-        if (el && 'scrollIntoView' in el) (el as HTMLElement).scrollIntoView({ block: 'center', behavior: 'auto' });
-      }, 30);
+    if (!m) return;
+    if (editing) {
+      const ta = editorRef.current;
+      if (ta) {
+        let off = 0;
+        for (let i = 0; i < m.line; i++) off += (activeLines[i]?.length || 0) + 1;
+        const start = off + m.start;
+        const end = off + m.end;
+        try { ta.setSelectionRange(start, end); } catch { /* ignore */ }
+        scrollTextareaToSelection(ta, activeText, start, end);
+        const inner = editHlInnerRef.current;
+        if (inner) inner.style.transform = `translateY(${-ta.scrollTop}px)`;
+      }
+      return;
     }
-  }, [searchData, lines.length]);
+    const need = m.line + 1;
+    setVisibleCount((vc) => (need > vc ? Math.min(activeLines.length, Math.ceil((need + 80) / VISIBLE_STEP) * VISIBLE_STEP) : vc));
+    window.setTimeout(() => {
+      const el = document.querySelector(`[data-mob-match="${ni}"]`);
+      if (el && 'scrollIntoView' in el) (el as HTMLElement).scrollIntoView({ block: 'center', behavior: 'auto' });
+    }, 30);
+  }, [searchData, activeLines, activeText, editing]);
 
   useEffect(() => {
     if (!query || !searchData.total) { setMatchIdx(0); return; }
     jumpToMatch(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, text]);
+  }, [query, text, editing]);
+
+  useEffect(() => {
+    if (!query || !searchData.total) return;
+    if (matchIdx >= searchData.total) setMatchIdx(0);
+  }, [query, searchData.total, matchIdx]);
 
   const renderLine = (line: string, li: number) => {
     const ms = searchData.byLine.get(li);
@@ -466,11 +845,20 @@ export function MobileApp() {
 
   const canEdit = !!meta && !meta.binary && !meta.readonly && !loadErr && !(settings.editableLimitBytes > 0 && meta.size > settings.editableLimitBytes);
 
+  const zoomOk = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('zoom', '2');
+  const fitStyle = fit.scale > 1 ? ({
+    zoom: zoomOk ? String(fit.scale) : undefined,
+    transform: zoomOk ? undefined : `scale(${fit.scale})`,
+    transformOrigin: zoomOk ? undefined : '0 0',
+    width: `${fit.w / fit.scale}px`,
+    height: `${fit.h / fit.scale}px`,
+  } as any) : undefined;
+
   /* ---------- render ---------- */
 
   if (!ready) {
     return (
-      <div class="mob-boot">
+      <div class="mob-boot" style={fitStyle}>
         <img src="./app-icon.svg" alt="" class="mob-boot-logo" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
         <div class="mob-boot-name">肥牛文本</div>
         <div class="mob-boot-sub">{bootErr ? <span class="err">{bootErr}</span> : <><span class="spinner sm" /> 正在连接后端…</>}</div>
@@ -481,49 +869,48 @@ export function MobileApp() {
   const isText = !!meta && !meta.binary && !loadErr;
   const title = meta?.name || (path ? basename(path) : '肥牛文本');
   const docPath = meta?.path || path;
+  const encodingText = encodingOverride ? encodingOptionLabel(encodingOverride) : (meta?.encodingName || meta?.encoding?.toUpperCase() || 'UTF-8');
+  const showToolbar = isText && !!meta && !loadingDoc && !loadErr;
+  const sheetOpen = !!(pickerOpen || optionSheet || newDialog);
+  const browseName = browseDir === '/' ? '根目录' : (basename(browseDir) || browseDir);
+  const parentName = (p: string) => { const d = dirname(p); return d === '/' ? '/' : (basename(d) || d); };
 
   return (
-    <div class={`mob-app${editing ? ' is-editing' : ''}`}>
-      <header class="mob-bar">
-        {editing ? (
-          <>
-            <button class="mob-btn" onClick={cancelEdit} disabled={saving}>取消</button>
-            <div class="mob-bar-title">
-              <span class="mob-fname">{title}</span>
-              {dirty && <span class="mob-chip dirty">未保存</span>}
-            </div>
-            <button class="mob-btn primary" onClick={() => void saveFile(false)} disabled={saving || !dirty}>{saving ? '保存中…' : '保存'}</button>
-          </>
-        ) : (
-          <>
-            <button class="mob-btn" title="选择文件" onClick={openPicker}><Icon name="folder" size={18} /><span>文件</span></button>
-            <div class="mob-bar-title">
-              {meta && <FileIcon name={title} path={docPath} size={15} />}
-              <span class="mob-fname" title={docPath || title}>{title}</span>
-            </div>
-            {isText ? (
-              <>
-                <button class={`mob-btn icon${queryOpen ? ' on' : ''}`} title="文件内查找" aria-label="查找" onClick={() => { setQueryOpen((v) => !v); if (editing) setEditing(false); }}><Icon name="search" size={18} /></button>
-                <button class="mob-btn" title={canEdit ? '编辑' : '当前文件不可编辑'} disabled={!canEdit} onClick={startEdit}><Icon name="fileplus" size={16} /><span>编辑</span></button>
-              </>
-            ) : null}
-          </>
-        )}
-      </header>
-
-      {isText && queryOpen && !editing && (
-        <div class="mob-find">
-          <div class="mob-find-input">
-            <Icon name="search" size={15} />
-            <input type="search" placeholder="在文件中查找…" value={query} spellcheck={false} autocomplete="off"
-              onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
-            {query && <button class="mob-find-clear" title="清空" onClick={() => setQuery('')}><Icon name="close" size={13} /></button>}
+    <div class={`mob-app${editing ? ' is-editing' : ''}`} style={fitStyle}
+      onTouchStart={onPullTouchStart} onTouchMove={onPullTouchMove} onTouchEnd={onPullTouchEnd} onTouchCancel={onPullTouchEnd}>
+      {isText && queryOpen ? (
+        <header class="mob-bar mob-bar-find">
+          <button class="mob-btn icon" title="关闭查找" aria-label="关闭查找" onClick={closeFind}><Icon name="arrowLeft" size={19} /></button>
+          <div class="mob-find-input mob-header-search">
+            <Icon name="search" size={16} />
+            <input ref={findInputRef} type="search" placeholder="查找…" value={query} spellcheck={false} autocomplete="off"
+              onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') { e.preventDefault(); if (searchData.total) jumpToMatch(matchIdx + ((e as any).shiftKey ? -1 : 1)); }
+                else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+              }} />
+            {query && <button class="mob-find-clear" title="清空查找" aria-label="清空查找" onClick={() => setQuery('')}><Icon name="close" size={14} /></button>}
           </div>
-          <span class="mob-find-count">{query ? (searchData.total ? `${matchIdx + 1}/${searchData.total}${searchData.capped ? '+' : ''}` : '无匹配') : ''}</span>
-          <button class="mob-btn icon" title="上一处" disabled={!searchData.total} onClick={() => jumpToMatch(matchIdx - 1)}><Icon name="arrowUp" size={16} /></button>
-          <button class="mob-btn icon" title="下一处" disabled={!searchData.total} onClick={() => jumpToMatch(matchIdx + 1)}><Icon name="arrowDown" size={16} /></button>
-          <button class="mob-btn icon" title="关闭查找" onClick={() => { setQueryOpen(false); setQuery(''); }}><Icon name="close" size={16} /></button>
-        </div>
+          {query && <span class="mob-find-count">{searchData.total ? `${matchIdx + 1}/${searchData.total}${searchData.capped ? '+' : ''}` : '无匹配'}</span>}
+          <button class="mob-btn icon" title="上一处" aria-label="上一处" disabled={!searchData.total} onClick={() => jumpToMatch(matchIdx - 1)}><Icon name="arrowUp" size={18} /></button>
+          <button class="mob-btn icon" title="下一处" aria-label="下一处" disabled={!searchData.total} onClick={() => jumpToMatch(matchIdx + 1)}><Icon name="arrowDown" size={18} /></button>
+        </header>
+      ) : (
+        <header class="mob-bar">
+          <button class="mob-btn" title="选择文件" onClick={openPicker}><Icon name="folder" size={18} /><span>文件</span></button>
+          <div class="mob-bar-title">
+            {meta && <FileIcon name={title} path={docPath} size={15} />}
+            <span class="mob-fname" title={docPath || title}>{title}</span>
+            {editing && dirty && <span class="mob-chip dirty">未保存</span>}
+            {editing && saving && <span class="mob-chip">保存中</span>}
+          </div>
+          {isText && (
+            <>
+              <button class="mob-btn icon" title="文件内查找" aria-label="查找" onClick={() => setQueryOpen(true)}><Icon name="search" size={18} /></button>
+              {!editing && <button class="mob-btn primary mob-edit-btn" title={canEdit ? '编辑' : '当前文件不可编辑'} aria-label="编辑" disabled={!canEdit} onClick={startEdit}><Icon name="rename" size={18} /></button>}
+            </>
+          )}
+        </header>
       )}
 
       {pendingDraft && isText && !editing && (
@@ -535,7 +922,7 @@ export function MobileApp() {
         </div>
       )}
 
-      {toast && <div class="mob-toast" role="status">{toast}</div>}
+      {toast && <div class={`mob-toast${sheetOpen ? ' is-sheet' : (showToolbar ? ' above-toolbar' : '')}`} role="status">{toast}</div>}
 
       <main class="mob-main">
         {editing && meta ? (
@@ -552,12 +939,21 @@ export function MobileApp() {
               </div>
             )}
             {saveErr && <div class="mob-banner err"><Icon name="warn" size={15} /><span>保存失败：{saveErr}</span><button class="mob-btn sm" onClick={() => setSaveErr(null)}>关闭</button></div>}
-            <textarea ref={editorRef} class="mob-textarea" value={draftText} spellcheck={false} autocomplete="off" autocapitalize="off" wrap="off"
-              onInput={(e) => { const v = (e.target as HTMLTextAreaElement).value; setDraftText(v); setDirty(v !== text); }} />
-            <div class="mob-editor-foot">
-              <span>{lines.length} 行 · {draftText.length} 字符</span>
-              <span>{meta.encodingName || meta.encoding.toUpperCase()} · {(meta.eol || 'lf').toUpperCase()}</span>
-              <span class="mob-autosave">{dirty ? '未保存 · 草稿自动暂存' : '已与磁盘一致'}</span>
+            <div class={`mob-edit-stage${editHlActive ? ' has-hl' : ''}`}>
+              <div class="mob-edit-hl" aria-hidden="true">
+                <div class="mob-edit-hl-inner" ref={editHlInnerRef}>
+                  {editHl && editHl.lines.map((html, i) => (
+                    <div key={i} class="mob-hl-line" dangerouslySetInnerHTML={{ __html: html }} />
+                  ))}
+                </div>
+              </div>
+              <textarea ref={editorRef} class="mob-textarea" value={draftText} spellcheck={false} autocomplete="off" autocapitalize="off" wrap="soft"
+                onScroll={(e) => {
+                  const ta = e.currentTarget as HTMLTextAreaElement;
+                  const inner = editHlInnerRef.current;
+                  if (inner) inner.style.transform = `translateY(${-ta.scrollTop}px)`;
+                }}
+                onInput={(e) => { const v = (e.target as HTMLTextAreaElement).value; setDraftText(v); setDirty(v !== text); }} />
             </div>
           </div>
         ) : loadingDoc ? (
@@ -627,23 +1023,24 @@ export function MobileApp() {
             </div>
           </div>
         ) : (
-          <div class="mob-reader">
-            <div class="mob-meta-row">
-              <span class="mob-chip">{fmtBytes(meta?.size || 0)}</span>
-              <span class="mob-chip">{meta?.encodingName || meta?.encoding?.toUpperCase() || 'UTF-8'}</span>
-              {(meta?.eol || 'lf') !== 'lf' && <span class="mob-chip">{(meta?.eol || '').toUpperCase()}</span>}
-              {meta?.readonly && <span class="mob-chip warn">只读</span>}
-              {!canEdit && !meta?.readonly && settings.editableLimitBytes > 0 && (meta?.size || 0) > settings.editableLimitBytes && <span class="mob-chip warn">文件较大 · 仅预览</span>}
-              <div class="flex1" />
-              {meta?.mtimeMs ? <span class="mob-mtime">{fmtDateTime(meta.mtimeMs)}</span> : null}
-              <button class="mob-btn sm" title="重新读取磁盘内容" onClick={() => { if (leaveCurrent()) void openFile(docPath); }}><Icon name="refresh" size={13} /></button>
+          <div class="mob-reader" ref={readerRef}>
+            <div class={`mob-ptr${refreshing ? ' refreshing' : ''}`} style={{ height: refreshing ? '44px' : `${pullDist}px` }}>
+              {refreshing
+                ? <><span class="spinner sm" /> <span>正在刷新…</span></>
+                : pullDist > 0
+                  ? <><Icon name="chevronD" size={15} cls={`mob-ptr-arrow${pullDist >= 56 ? ' flip' : ''}`} /> <span>{pullDist >= 56 ? '松开刷新' : '下拉刷新'}</span></>
+                  : null}
             </div>
-            <div class="mob-code" role="document" aria-label={title}>
+            <div class="mob-code" role="document" aria-label={title} ref={codeRef}>
               {lines.length === 0 && <div class="mob-empty-line">（空文件）</div>}
               {lines.slice(0, visibleCount).map((line, li) => (
                 <div key={li} class="mob-line">
                   <span class="mob-ln" aria-hidden="true">{li + 1}</span>
-                  <span class="mob-lc">{renderLine(line, li)}</span>
+                  {query && searchData.total
+                    ? <span class="mob-lc">{renderLine(line, li)}</span>
+                    : hlLines && hlLines[li] !== undefined
+                      ? <span class="mob-lc" dangerouslySetInnerHTML={{ __html: hlLines[li] || ' ' }} />
+                      : <span class="mob-lc">{renderLine(line, li)}</span>}
                 </div>
               ))}
               {lines.length > visibleCount && (
@@ -656,62 +1053,202 @@ export function MobileApp() {
         )}
       </main>
 
+      {showToolbar && meta && (
+        <footer class="mob-toolbar">
+          <button class="mob-tool-btn" title="选择语法高亮" onClick={() => { setOptionFilter(''); setOptionSheet('lang'); }}>
+            <Icon name="code" size={16} />
+            <span class="mob-tool-label"><span class="mob-tool-key">语法</span><span class="mob-tool-val">{effectiveLang?.name || '纯文本'}</span></span>
+          </button>
+          <button class="mob-tool-btn" title="选择文件编码" onClick={() => { setOptionFilter(''); setOptionSheet('enc'); }}>
+            <Icon name="sliders" size={16} />
+            <span class="mob-tool-label"><span class="mob-tool-key">编码</span><span class="mob-tool-val">{encodingText}</span></span>
+          </button>
+          {editing ? (
+            <>
+              <div class="flex1" />
+              <button class="mob-btn" onClick={cancelEdit} disabled={saving}>取消</button>
+              <button class="mob-btn primary" onClick={() => void saveFile(false)} disabled={saving || !dirty}>{saving ? '保存中…' : '保存'}</button>
+            </>
+          ) : (
+            <>
+              <div class="flex1" />
+              <span class="mob-tool-size" title="文件大小">{fmtBytes(meta.size || 0)}{meta.readonly ? ' · 只读' : (!canEdit ? ' · 仅预览' : '')}</span>
+            </>
+          )}
+        </footer>
+      )}
+
+      {optionSheet && (
+        <div class="mob-drawer-backdrop" onClick={(e) => { if (e.target === e.currentTarget) setOptionSheet(null); }}>
+          <div class={`mob-drawer mob-option-sheet${optionSheet === 'enc' ? ' is-enc' : ''}`} role="dialog" aria-label={optionSheet === 'lang' ? '语法高亮' : '文件编码'}>
+            <div class="mob-sheet-handle" aria-hidden="true" />
+            <div class="mob-drawer-head">
+              <span class="mob-drawer-title">{optionSheet === 'lang' ? '语法高亮' : '文件编码'}</span>
+              <button class="mob-btn icon" title="关闭" onClick={() => setOptionSheet(null)}><Icon name="close" size={18} /></button>
+            </div>
+            {optionSheet === 'lang' ? (
+              <>
+                <div class="mob-find-input mob-picker-filter">
+                  <Icon name="search" size={15} />
+                  <input type="search" placeholder="筛选语言…" value={optionFilter} spellcheck={false} autocomplete="off"
+                    onInput={(e) => setOptionFilter((e.target as HTMLInputElement).value)} />
+                  {optionFilter && <button class="mob-find-clear" title="清空" onClick={() => setOptionFilter('')}><Icon name="close" size={13} /></button>}
+                </div>
+                <div class="mob-browse">
+                  <button class={`mob-row mob-option-row${!langOverride ? ' on' : ''}`} onClick={() => chooseLang(null)}>
+                    <span class="mob-option-main">
+                      <span class="mob-row-name">自动检测</span>
+                      <span class="mob-option-sub">按文件名 / 扩展名 / 首行：{getMobileLang(detectMobileLang(langFileName, lines[0] || ''))?.name || '纯文本'}</span>
+                    </span>
+                    {!langOverride && <Icon name="check" size={18} />}
+                  </button>
+                  {filteredLangOptions.map((l) => (
+                    <button key={l.id} class={`mob-row mob-option-row${langOverride === l.id ? ' on' : ''}`} onClick={() => chooseLang(l.id)}>
+                      <span class="mob-option-main">
+                        <span class="mob-row-name">{l.name}</span>
+                        <span class="mob-option-sub">{l.exts.length ? l.exts.slice(0, 5).map((e) => '.' + e).join(' ') : '无语法高亮'}</span>
+                      </span>
+                      {langOverride === l.id && <Icon name="check" size={18} />}
+                    </button>
+                  ))}
+                  {filteredLangOptions.length === 0 && <div class="mob-empty">没有匹配的语言</div>}
+                </div>
+              </>
+            ) : (
+              <>
+                <div class="mob-option-note">选择后会按该编码重新读取文件；保存时也使用该编码。</div>
+                <div class="mob-browse">
+                  {ENCODINGS.map((e) => {
+                    const selected = e.id === 'auto' ? !encodingOverride : encodingOverride === e.id;
+                    return (
+                      <button key={e.id} class={`mob-row mob-option-row${selected ? ' on' : ''}`} onClick={() => pickEncoding(e.id)}>
+                        <span class="mob-option-main">
+                          <span class="mob-row-name">{e.name}</span>
+                          {e.desc && <span class="mob-option-sub">{e.desc}</span>}
+                        </span>
+                        {selected && <Icon name="check" size={18} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {pickerOpen && (
         <div class="mob-drawer-backdrop" onClick={(e) => { if (e.target === e.currentTarget) setPickerOpen(false); }}>
           <div class="mob-drawer" role="dialog" aria-label="选择文件">
+            <div class="mob-sheet-handle" aria-hidden="true" />
             <div class="mob-drawer-head">
               <span class="mob-drawer-title">选择文件</span>
-              <button class="mob-btn icon" title="关闭" onClick={() => setPickerOpen(false)}><Icon name="close" size={18} /></button>
+              <button class="mob-btn icon" title="关闭" aria-label="关闭" onClick={() => setPickerOpen(false)}><Icon name="close" size={18} /></button>
             </div>
             <div class="mob-roots">
               {roots.slice(0, 8).map((r) => (
                 <button key={r.path} class={`mob-chip-btn${browseDir === r.path ? ' on' : ''}`} title={r.path} onClick={() => setBrowseDir(r.path)}>{r.name}</button>
               ))}
             </div>
-            <div class="mob-dirbar">
-              <button class="mob-btn sm" disabled={browseDir === '/' || roots.some((r) => r.path === browseDir)} onClick={() => setBrowseDir(dirname(browseDir))}><Icon name="arrowUp" size={13} /> 上级</button>
-              <span class="mob-dirpath mono" title={browseDir}>{browseDir}</span>
-              <button class="mob-btn sm" onClick={() => loadBrowseDir(browseDir)}><Icon name="refresh" size={13} /></button>
+            <div class="mob-pick-tabs" role="tablist" aria-label="文件来源">
+              <button class={browseTab === 'dir' ? 'on' : ''} role="tab" aria-selected={browseTab === 'dir'} onClick={() => { setBrowseTab('dir'); setBrowseFilter(''); }}>当前文件夹</button>
+              <button class={browseTab === 'recent' ? 'on' : ''} role="tab" aria-selected={browseTab === 'recent'} onClick={() => { setBrowseTab('recent'); setBrowseFilter(''); }}>最近打开</button>
             </div>
-            <div class="mob-find-input mob-picker-filter">
-              <Icon name="search" size={15} />
-              <input type="search" placeholder="筛选当前文件夹…" value={browseFilter} spellcheck={false} autocomplete="off"
-                onInput={(e) => setBrowseFilter((e.target as HTMLInputElement).value)} />
-              {browseFilter && <button class="mob-find-clear" onClick={() => setBrowseFilter('')}><Icon name="close" size={13} /></button>}
-            </div>
+            {browseTab === 'dir' ? (
+              <>
+                <div class="mob-dirbar">
+                  <button class="mob-btn sm" title="上级文件夹" disabled={browseDir === '/' || roots.some((r) => r.path === browseDir)} onClick={() => setBrowseDir(dirname(browseDir))}><Icon name="arrowUp" size={14} /><span>上级</span></button>
+                  <div class="mob-dirinfo" title={browseDir}>
+                    <span class="mob-dirname">{browseName}</span>
+                    <span class="mob-dirpath mono">{browseDir}</span>
+                  </div>
+                  <button class="mob-btn sm" title="刷新当前文件夹" aria-label="刷新当前文件夹" onClick={() => loadBrowseDir(browseDir)}><Icon name="refresh" size={15} /></button>
+                </div>
+                <div class="mob-find-input mob-picker-filter">
+                  <Icon name="search" size={15} />
+                  <input type="search" placeholder="筛选当前文件夹…" value={browseFilter} spellcheck={false} autocomplete="off"
+                    onInput={(e) => setBrowseFilter((e.target as HTMLInputElement).value)} />
+                  {browseFilter && <button class="mob-find-clear" title="清空" aria-label="清空筛选" onClick={() => setBrowseFilter('')}><Icon name="close" size={14} /></button>}
+                </div>
+              </>
+            ) : (
+              <div class="mob-find-input mob-picker-filter">
+                <Icon name="search" size={15} />
+                <input type="search" placeholder="筛选最近打开…" value={browseFilter} spellcheck={false} autocomplete="off"
+                  onInput={(e) => setBrowseFilter((e.target as HTMLInputElement).value)} />
+                {browseFilter && <button class="mob-find-clear" title="清空" aria-label="清空筛选" onClick={() => setBrowseFilter('')}><Icon name="close" size={14} /></button>}
+              </div>
+            )}
             <div class="mob-browse">
-              {!browseFilter && recent.length > 0 && (
+              {browseTab === 'dir' ? (
                 <>
-                  <div class="mob-section-label">最近打开</div>
-                  {recent.slice(0, 8).map((p) => (
+                  {browseLoading && <div class="mob-empty"><span class="spinner sm" /> 正在读取文件夹…</div>}
+                  {browseErr && !browseLoading && <div class="mob-empty err"><Icon name="warn" size={15} /> {browseErr}</div>}
+                  {!browseLoading && !browseErr && filteredEntries.length === 0 && <div class="mob-empty">没有匹配的文件</div>}
+                  {!browseLoading && !browseErr && filteredEntries.map((en) => {
+                    const isDir = en.kind === 'dir';
+                    return (
+                      <button key={en.path} class={`mob-row${isDir ? ' dir' : ''}`} title={en.path}
+                        onClick={() => { if (isDir) setBrowseDir(en.path); else pickFile(en.path); }}>
+                        {isDir
+                          ? <FileIcon name={en.name} path={en.path} kind="dir" size={17} />
+                          : <FileIcon name={en.name} path={en.path} size={17} />}
+                        <span class="mob-row-name">{en.name}</span>
+                        <span class="mob-row-sub">{isDir ? '' : fmtBytes(en.size)}</span>
+                        {isDir && <Icon name="chevronR" size={14} />}
+                      </button>
+                    );
+                  })}
+                </>
+              ) : (
+                <>
+                  {filteredRecent.length === 0 && <div class="mob-empty">{browseFilter ? '没有匹配的最近文件' : '暂无最近打开的文件'}</div>}
+                  {filteredRecent.map((p) => (
                     <button key={`r:${p}`} class="mob-row" title={p} onClick={() => pickFile(p)}>
                       <FileIcon name={basename(p)} path={p} size={17} />
                       <span class="mob-row-name">{basename(p)}</span>
-                      <span class="mob-row-sub">{dirname(p)}</span>
+                      <span class="mob-row-sub">{parentName(p)}</span>
+                      <Icon name="chevronR" size={14} />
                     </button>
                   ))}
-                  <div class="mob-section-label">当前文件夹</div>
                 </>
               )}
-              {browseLoading && <div class="mob-empty"><span class="spinner sm" /> 正在读取文件夹…</div>}
-              {browseErr && !browseLoading && <div class="mob-empty err"><Icon name="warn" size={15} /> {browseErr}</div>}
-              {!browseLoading && !browseErr && filteredEntries.length === 0 && <div class="mob-empty">没有匹配的文件</div>}
-              {!browseLoading && !browseErr && filteredEntries.map((en) => {
-                const isDir = en.kind === 'dir';
-                return (
-                  <button key={en.path} class={`mob-row${isDir ? ' dir' : ''}`} title={en.path}
-                    onClick={() => { if (isDir) setBrowseDir(en.path); else pickFile(en.path); }}>
-                    {isDir
-                      ? <FileIcon name={en.name} path={en.path} kind="dir" size={17} />
-                      : <FileIcon name={en.name} path={en.path} size={17} />}
-                    <span class="mob-row-name">{en.name}</span>
-                    <span class="mob-row-sub">{isDir ? (en.kind === 'dir' ? '文件夹' : '') : fmtBytes(en.size)}</span>
-                    {isDir && <Icon name="chevronR" size={14} />}
-                  </button>
-                );
-              })}
             </div>
-            <div class="mob-drawer-foot">显示隐藏文件：{settings.showHidden ? '开' : '关'} · 目录来源于 NAS 文件系统</div>
+            {browseTab === 'dir' && (
+              <div class="mob-picker-acts">
+                <button class="mob-btn" title="在当前文件夹新建文件" onClick={() => openNewDialog('file')}><Icon name="fileplus" size={16} /><span>新建文件</span></button>
+                <button class="mob-btn" title="在当前文件夹新建文件夹" onClick={() => openNewDialog('folder')}><Icon name="folderplus" size={16} /><span>新建文件夹</span></button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {newDialog && (
+        <div class="mob-new-backdrop" onClick={(e) => { if (e.target === e.currentTarget && !newBusy) setNewDialog(null); }}>
+          <div class="mob-newcard" role="dialog" aria-modal="true" aria-label={newDialog === 'file' ? '新建文件' : '新建文件夹'}>
+            <div class="mob-newcard-head">
+              <span class="mob-newcard-ico"><Icon name={newDialog === 'file' ? 'fileplus' : 'folderplus'} size={18} /></span>
+              <div class="mob-newcard-titles">
+                <div class="mob-newcard-title">{newDialog === 'file' ? '新建文件' : '新建文件夹'}</div>
+                <div class="mob-newcard-dir" title={browseDir}><Icon name="folder" size={12} /><span>{browseDir}</span></div>
+              </div>
+            </div>
+            <div class={`mob-find-input mob-newcard-input${newErr ? ' err' : ''}`}>
+              <Icon name={newDialog === 'file' ? 'fileplus' : 'folderplus'} size={15} />
+              <input ref={newInputRef} type="text" value={newName} spellcheck={false} autocomplete="off" autocapitalize="off"
+                placeholder={newDialog === 'file' ? '输入文件名…' : '输入文件夹名…'}
+                onInput={(e) => { setNewName((e.target as HTMLInputElement).value); if (newErr) setNewErr(null); }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !(e as any).isComposing) { e.preventDefault(); void submitNewEntry(); }
+                  else if (e.key === 'Escape' && !newBusy) { e.preventDefault(); setNewDialog(null); }
+                }} />
+            </div>
+            {newErr && <div class="mob-newcard-err"><Icon name="warn" size={13} /><span>{newErr}</span></div>}
+            <div class="mob-newcard-acts">
+              <button class="mob-btn" disabled={newBusy} onClick={() => setNewDialog(null)}>取消</button>
+              <button class="mob-btn primary" disabled={newBusy || !newName.trim()} onClick={() => void submitNewEntry()}>{newBusy ? '创建中…' : '创建'}</button>
+            </div>
           </div>
         </div>
       )}

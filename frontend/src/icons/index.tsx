@@ -321,6 +321,7 @@ export const ICONS: Record<string, string | string[]> = {
   fit: 'M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M16 21h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3',
   next: 'M9 6l6 6-6 6',
   prev: 'M15 6l-6 6 6 6',
+  arrowLeft: 'M19 12H5M12 5l-7 7 7 7',
   arrowUp: 'M12 19V5M5 12l7-7 7 7',
   arrowDown: 'M12 5v14M19 12l-7 7-7-7',
   outer: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',

@@ -1,6 +1,6 @@
 [package]
 name = "fnpad-backend"
-version = "0.0.19"
+version = "1.0.5"
 edition = "2021"
 description = "肥牛文本（fnpad）后端服务"
 license = "MIT"

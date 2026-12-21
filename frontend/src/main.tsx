@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'preact/hooks';
 import { render } from 'preact';
+import { isMobileClient } from './mobileDetect';
 import './styles.css';
 
 const loadDesktop = () => import('./app');
 const loadMobile = () => import('./components/MobileApp');
 
 function Root() {
-  const [mobile, setMobile] = useState(() => window.innerWidth < 768);
+  const [mobile, setMobile] = useState(() => isMobileClient());
   const [Comp, setComp] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    const onResize = () => setMobile(window.innerWidth < 768);
+    const onResize = () => setMobile(isMobileClient());
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
