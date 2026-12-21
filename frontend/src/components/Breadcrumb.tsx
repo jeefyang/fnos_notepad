@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AppApi } from '../state';
 import type { GroupState } from '../model/groups';
 import type { DocModel } from '../model/doc';
 import type { TabSession } from '../types';
 import { Icon } from '../icons';
-import { basename, dirname, isInside } from '../util';
+import { basename, dirname, isInside, placeFloatingByAnchor } from '../util';
 
 export function Breadcrumb({ app, group, doc, tab }: { app: AppApi; group: GroupState; doc: DocModel | null; tab: TabSession | undefined }) {
   const S = app.S;
   const [popOpen, setPopOpen] = useState(false);
+  const [popPos, setPopPos] = useState<{ x: number; y: number; flipX: boolean; flipY: boolean } | null>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!popOpen) return;
     const onDown = (e: MouseEvent) => { if (popRef.current && !popRef.current.contains(e.target as Node) && !(e.target as HTMLElement).closest('.crumb-more')) setPopOpen(false); };
@@ -17,6 +19,19 @@ export function Breadcrumb({ app, group, doc, tab }: { app: AppApi; group: Group
     window.addEventListener('mousedown', onDown, true);
     window.addEventListener('keydown', onKey, true);
     return () => { window.removeEventListener('mousedown', onDown, true); window.removeEventListener('keydown', onKey, true); };
+  }, [popOpen]);
+  useLayoutEffect(() => {
+    if (!popOpen) { setPopPos(null); return; }
+    const update = () => {
+      const btn = moreRef.current; const pop = popRef.current;
+      if (!btn || !pop) return;
+      const br = btn.getBoundingClientRect();
+      const pr = pop.getBoundingClientRect();
+      setPopPos(placeFloatingByAnchor(br, pr.width, pr.height, 'below', { align: 'start', gap: 4, margin: 8 }));
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
   }, [popOpen]);
 
   if (!tab || tab.diff) return <div class="vf-crumb" />;
@@ -75,7 +90,7 @@ export function Breadcrumb({ app, group, doc, tab }: { app: AppApi; group: Group
                 {i > 0 && <Icon name="chevronR" size={12} cls="sm" />}
                 {insertedMore && (
                   <>
-                    <button class={`crumb-more${popOpen ? ' on' : ''}`} title={`展开中间 ${segs.length - 3} 级目录`} onClick={() => setPopOpen((v) => !v)}>···</button>
+                    <button ref={moreRef} class={`crumb-more${popOpen ? ' on' : ''}`} title={`展开中间 ${segs.length - 3} 级目录`} onClick={() => setPopOpen((v) => !v)}>···</button>
                     <Icon name="chevronR" size={12} cls="sm" />
                   </>
                 )}
@@ -102,7 +117,8 @@ export function Breadcrumb({ app, group, doc, tab }: { app: AppApi; group: Group
             </button>
           </span>
           {popOpen && (
-            <div class="path-pop" ref={popRef}>
+            <div class={`path-pop${popPos?.flipX ? ' flip-x' : ''}${popPos?.flipY ? ' flip-y' : ''}`} ref={popRef}
+              style={{ left: `${popPos?.x ?? 0}px`, top: `${popPos?.y ?? 0}px`, visibility: popPos ? 'visible' : 'hidden' }}>
               <div class="pp-label">完整路径</div>
               <div class="pp-path">{fullPath}</div>
               <div class="pp-list">

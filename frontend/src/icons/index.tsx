@@ -264,6 +264,7 @@ export const ICONS: Record<string, string | string[]> = {
   expand: 'M7 10l5 5 5-5M7 4l5 5 5-5',
   list: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01',
   outline: 'M4 6h16M8 12h12M12 18h8',
+  code: 'M8 6l-6 6 6 6M16 6l6 6-6 6M14 4l-4 16',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   cut: ['<circle cx="6" cy="6" r="3"/>', '<circle cx="6" cy="18" r="3"/>', 'M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12'],
   paste: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',

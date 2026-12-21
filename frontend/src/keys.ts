@@ -82,6 +82,9 @@ export const COMMANDS: CommandDef[] = [
   { id: 'bookmark.prev', title: '上一个书签', category: '书签', keys: ['Ctrl+Shift+F2'], aliases: ['bookmark'] },
   { id: 'bookmark.clear', title: '清除所有书签', category: '书签', aliases: ['bookmark'] },
 
+  { id: 'snippet.insert', title: '插入代码片段…', category: '代码片段', aliases: ['snippet', 'template', '片段', '模板'] },
+  { id: 'snippet.manage', title: '管理代码片段…', category: '代码片段', aliases: ['snippet', '片段', '模板'] },
+
   { id: 'go.line', title: '转到行/列…', category: '转到', keys: [`${mod()}+G`] },
   { id: 'go.symbol', title: '转到符号…', category: '转到', keys: [`${mod()}+Shift+O`] },
   { id: 'go.bracket', title: '转到匹配的括号', category: '转到', keys: [`${mod()}+Shift+\\`] },

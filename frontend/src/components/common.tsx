@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { Icon } from '../icons';
-import { cx, copyText, fmtBytes, fmtDateTime } from '../util';
+import { cx, copyText, fmtBytes, fmtDateTime, placeFloatingAtPoint } from '../util';
 
 /* ---------- Toast / notification center ---------- */
 export type ToastKind = 'info' | 'success' | 'warn' | 'error';
@@ -56,26 +56,56 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const [openSub, setOpenSub] = useState<number | null>(null);
-  useEffect(() => {
+  const [subPos, setSubPos] = useState<{ x: number; y: number; flipX: boolean; flipY: boolean } | null>(null);
+  useLayoutEffect(() => {
     const el = ref.current;
-    if (el) {
-      const r = el.getBoundingClientRect();
-      let nx = x, ny = y;
-      if (nx + r.width > window.innerWidth - 6) nx = Math.max(6, window.innerWidth - r.width - 6);
-      if (ny + r.height > window.innerHeight - 6) ny = Math.max(6, window.innerHeight - r.height - 6);
-      if (nx !== x || ny !== y) setPos({ x: nx, y: ny });
-    }
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const p = placeFloatingAtPoint(x, y, r.width, r.height, 6);
+    setPos({ x: p.x, y: p.y });
+    setOpenSub(null);
+    setSubPos(null);
+  }, [x, y, items]);
+  useLayoutEffect(() => {
+    if (openSub === null) { setSubPos(null); return; }
+    const menuEl = ref.current;
+    if (!menuEl) return;
+    const wrapEl = menuEl.querySelector<HTMLElement>(`.vm-wrap[data-ctx-i="${openSub}"]`);
+    const subEl = wrapEl?.querySelector<HTMLElement>('.ctxmenu.submenu');
+    if (!wrapEl || !subEl) return;
+    const mr = menuEl.getBoundingClientRect();
+    const ir = wrapEl.getBoundingClientRect();
+    const sr = subEl.getBoundingClientRect();
+    const margin = 6;
+    const rightLimit = window.innerWidth - margin;
+    const bottomLimit = window.innerHeight - margin;
+    let nx = mr.right - 2;
+    let flipX = false;
+    if (nx + sr.width > rightLimit) { nx = mr.left - sr.width + 2; flipX = true; }
+    let ny = ir.top - 4;
+    let flipY = false;
+    if (ny + sr.height > bottomLimit) { ny = ir.bottom + 4 - sr.height; flipY = true; }
+    nx = Math.min(Math.max(margin, nx), Math.max(margin, rightLimit - sr.width));
+    ny = Math.min(Math.max(margin, ny), Math.max(margin, bottomLimit - sr.height));
+    setSubPos({ x: nx, y: ny, flipX, flipY });
+  }, [openSub, pos, items]);
+  useEffect(() => {
     const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onClose(); };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    const onResize = () => onClose();
     window.addEventListener('mousedown', onDown, true);
     window.addEventListener('keydown', onKey, true);
-    return () => { window.removeEventListener('mousedown', onDown, true); window.removeEventListener('keydown', onKey, true); };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', onResize);
+    };
   }, [x, y]);
-  useEffect(() => { setPos({ x, y }); setOpenSub(null); }, [items, x, y]);
   return (
     <div ref={ref} class="ctxmenu" style={{ left: `${pos.x}px`, top: `${pos.y}px` }} role="menu" onContextMenu={(e) => e.preventDefault()}>
       {items.map((it, i) => it.separator ? <div key={i} class="vm-sep" /> : (
-        <div key={i} class="vm-wrap">
+        <div key={i} class="vm-wrap" data-ctx-i={i}>
           <button
             class={cx('vm-item', it.disabled && 'disabled', it.danger && 'danger')}
             disabled={it.disabled}
@@ -90,10 +120,10 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
           >
             <span class="vm-label">{it.checked ? '✓ ' : ''}{it.label}</span>
             {it.shortcut && <span class="vm-key">{it.shortcut}</span>}
-            {it.submenu && <span class="vm-key">▸</span>}
+            {it.submenu && <span class="vm-key">{openSub === i && subPos?.flipX ? '◂' : '▸'}</span>}
           </button>
           {it.submenu && openSub === i && (
-            <div class="ctxmenu submenu">
+            <div class="ctxmenu submenu" style={{ left: `${subPos?.x ?? 0}px`, top: `${subPos?.y ?? 0}px`, visibility: subPos ? 'visible' : 'hidden' }}>
               {it.submenu.map((s, j) => s.separator ? <div key={j} class="vm-sep" /> : (
                 <button key={j} class={cx('vm-item', s.disabled && 'disabled')} disabled={s.disabled} onClick={() => { onClose(); s.onClick?.(); }}>
                   <span class="vm-label">{s.checked ? '✓ ' : ''}{s.label}</span>

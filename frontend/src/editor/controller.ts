@@ -1,5 +1,5 @@
 import { EditorState, EditorSelection, Text, Transaction, type Extension } from '@codemirror/state';
-import { EditorView, keymap, runScopeHandlers } from '@codemirror/view';
+import { EditorView, keymap, runScopeHandlers, type ViewUpdate } from '@codemirror/view';
 import {
   undo, redo, toggleLineComment, toggleBlockComment, selectParentSyntax, indentMore, indentLess, insertTab,
   cursorMatchingBracket, addCursorAbove, addCursorBelow,
@@ -13,8 +13,15 @@ import { bookmarkField, toggleBookmarkEffect, clearBookmarksEffect } from './boo
 import { clipboardImageFiles, droppedImageFiles } from './pasteImage';
 import { compileSearch, findMatchesInText, expandReplacement, applyPreserveCase, type SearchMatch, type SearchOptions } from './search';
 import type { DocModel } from '../model/doc';
-import type { Settings } from '../types';
+import type { Settings, SnippetDef } from '../types';
 import type { ThemeDefinition } from '../themes';
+import { findSnippetTrigger, renderSnippet, type SnippetStop } from '../snippets';
+
+interface SnippetSession {
+  stops: SnippetStop[];
+  final: number;
+  current: number;
+}
 
 export interface ControllerCallbacks {
   onDocChanged: (c: EditorController) => void;
@@ -58,6 +65,7 @@ export class EditorController {
   private savedDoc: Text;
   private ctrlKeymap: Extension;
   findState: FindState = { query: '', opts: { caseSensitive: false, wholeWord: false, regex: false }, matches: [], current: -1, error: null, truncated: false };
+  private snippetSession: SnippetSession | null = null;
   private scrollHandler: () => void;
   private findRefreshTimer: number | undefined;
   private lineBase = 0;
@@ -98,6 +106,8 @@ export class EditorController {
       { key: 'Tab', run: (v) => {
         const { state } = v;
         if (state.readOnly) return false;
+        if (this.trySnippetTab(v)) return true;
+        if (this.trySnippetTrigger(v)) return true;
         const hasMultiLine = state.selection.ranges.some((r) => r.from !== r.to && state.doc.lineAt(r.from).number !== state.doc.lineAt(r.to).number);
         if (state.selection.ranges.length > 1 || hasMultiLine) return indentMore(v);
         return insertTab(v);
@@ -226,6 +236,7 @@ export class EditorController {
       this.ctrlKeymap,
       EditorView.updateListener.of((u) => {
         if (u.docChanged) {
+          this.remapSnippetSession(u);
           this.cb.onDocChanged(this);
           if (this.findState.query) this.scheduleRefreshFind();
           if (this.cb.onPaste && u.transactions.some((tr) => tr.isUserEvent('input.paste'))) this.cb.onPaste(this);
@@ -255,6 +266,7 @@ export class EditorController {
 
   /** Replace the whole document content and reset undo history. */
   setText(text: string, opts: { keepHistory?: boolean; markClean?: boolean } = {}): void {
+    this.snippetSession = null;
     if (opts.keepHistory) {
       const len = this.view.state.doc.length;
       this.view.dispatch({ changes: { from: 0, to: len, insert: text } });
@@ -703,6 +715,120 @@ export class EditorController {
       this.view.dispatch(tr, { userEvent: 'input' });
       return true;
     } catch { return false; }
+  }
+
+  private snippetRenderInput(selection: string, now: Date) {
+    return { filename: this.doc.name, filepath: this.doc.path || this.doc.name, selection, now };
+  }
+
+  private snippetIndentAt(pos: number): string {
+    const line = this.view.state.doc.lineAt(pos);
+    return /^[ \t]*/.exec(line.text)?.[0] || '';
+  }
+
+  /** Insert a snippet at every selection, replacing selected text (available as ${selection}). */
+  insertSnippet(snippet: SnippetDef): boolean {
+    if (this.destroyed || this.doc.readonly) return false;
+    const view = this.view;
+    const state = view.state;
+    if (state.readOnly) return false;
+    const now = new Date();
+    const ranges = state.selection.ranges;
+    if (ranges.length === 1) {
+      const r = ranges[0];
+      const rendered = renderSnippet(snippet.body, this.snippetRenderInput(state.sliceDoc(r.from, r.to), now), this.snippetIndentAt(r.from));
+      const start = r.from;
+      const stops = rendered.stops.map((st) => ({ from: start + st.from, to: start + st.to }));
+      const finalPos = start + rendered.final;
+      const selection = stops.length
+        ? EditorSelection.range(stops[0].from, stops[0].to)
+        : EditorSelection.cursor(finalPos);
+      view.dispatch({
+        changes: { from: r.from, to: r.to, insert: rendered.text },
+        selection, userEvent: 'input.snippet', scrollIntoView: true,
+      });
+      this.snippetSession = stops.length ? { stops, final: finalPos, current: 0 } : null;
+      view.focus();
+      return true;
+    }
+    try {
+      const tr = state.changeByRange((range) => {
+        const rendered = renderSnippet(snippet.body, this.snippetRenderInput(state.sliceDoc(range.from, range.to), now), this.snippetIndentAt(range.from));
+        return {
+          changes: { from: range.from, to: range.to, insert: rendered.text },
+          range: EditorSelection.cursor(range.from + rendered.final),
+        };
+      });
+      this.snippetSession = null;
+      view.dispatch(tr, { userEvent: 'input.snippet', scrollIntoView: true });
+      view.focus();
+      return true;
+    } catch { return false; }
+  }
+
+  private trySnippetTrigger(view: EditorView): boolean {
+    if (this.doc.readonly || view.state.readOnly) return false;
+    const state = view.state;
+    if (state.selection.ranges.length !== 1) return false;
+    const sel = state.selection.main;
+    if (!sel.empty) return false;
+    const line = state.doc.lineAt(sel.head);
+    const before = state.sliceDoc(line.from, sel.head);
+    const hit = findSnippetTrigger(this.settings.snippets || [], this.effectiveLangId(), before);
+    if (!hit) return false;
+    const start = sel.head - hit.prefix.length;
+    const indent = /^[ \t]*/.exec(line.text)?.[0] || '';
+    const rendered = renderSnippet(hit.snippet.body, this.snippetRenderInput('', new Date()), indent);
+    const stops = rendered.stops.map((st) => ({ from: start + st.from, to: start + st.to }));
+    const finalPos = start + rendered.final;
+    const selection = stops.length
+      ? EditorSelection.range(stops[0].from, stops[0].to)
+      : EditorSelection.cursor(finalPos);
+    view.dispatch({
+      changes: { from: start, to: sel.head, insert: rendered.text },
+      selection, userEvent: 'input.snippet', scrollIntoView: true,
+    });
+    this.snippetSession = stops.length ? { stops, final: finalPos, current: 0 } : null;
+    return true;
+  }
+
+  private trySnippetTab(view: EditorView): boolean {
+    const s = this.snippetSession;
+    if (!s) return false;
+    const cur = s.stops[s.current];
+    if (!cur) { this.snippetSession = null; return false; }
+    const state = view.state;
+    const sel = state.selection.main;
+    if (state.selection.ranges.length !== 1 || sel.from < cur.from || sel.to > cur.to) {
+      this.snippetSession = null;
+      return false;
+    }
+    const next = s.current + 1;
+    if (next < s.stops.length) {
+      s.current = next;
+      const st = s.stops[next];
+      view.dispatch({ selection: EditorSelection.range(st.from, st.to), scrollIntoView: true, userEvent: 'select' });
+      return true;
+    }
+    const fin = Math.max(0, Math.min(state.doc.length, s.final));
+    this.snippetSession = null;
+    view.dispatch({ selection: EditorSelection.cursor(fin), scrollIntoView: true, userEvent: 'select' });
+    return true;
+  }
+
+  private remapSnippetSession(u: ViewUpdate): void {
+    const s = this.snippetSession;
+    if (!s) return;
+    if (u.transactions.some((tr) => tr.isUserEvent('undo') || tr.isUserEvent('redo'))) {
+      this.snippetSession = null;
+      return;
+    }
+    s.stops = s.stops.map((st) => {
+      const from = u.changes.mapPos(st.from, -1);
+      const to = Math.max(from, u.changes.mapPos(st.to, 1));
+      return { from, to };
+    });
+    s.final = u.changes.mapPos(s.final, 1);
   }
 
   sortLines(desc: boolean, caseSensitive = true): void {

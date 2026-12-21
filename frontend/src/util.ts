@@ -195,3 +195,70 @@ export function isMacPlatform(): boolean {
 export function isMod(e: KeyboardEvent | MouseEvent | PointerEvent): boolean {
   return isMacPlatform() ? e.metaKey : e.ctrlKey;
 }
+
+export interface ViewportRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+export interface FloatingPos {
+  x: number;
+  y: number;
+  flipX: boolean;
+  flipY: boolean;
+}
+
+export const FLOAT_MARGIN = 6;
+
+/** Keep a floating element fully inside the viewport. */
+export function clampFloating(x: number, y: number, w: number, h: number, margin = FLOAT_MARGIN): { x: number; y: number } {
+  const maxX = Math.max(margin, window.innerWidth - w - margin);
+  const maxY = Math.max(margin, window.innerHeight - h - margin);
+  return { x: clamp(x, margin, maxX), y: clamp(y, margin, maxY) };
+}
+
+/** Place a menu near a pointer; if it would overflow right/bottom, flip to the left/above the pointer. */
+export function placeFloatingAtPoint(px: number, py: number, w: number, h: number, margin = FLOAT_MARGIN): FloatingPos {
+  let x = px;
+  let y = py;
+  let flipX = false;
+  let flipY = false;
+  if (x + w > window.innerWidth - margin) { x = px - w; flipX = true; }
+  if (y + h > window.innerHeight - margin) { y = py - h; flipY = true; }
+  return { ...clampFloating(x, y, w, h, margin), flipX, flipY };
+}
+
+/** Place a popover relative to an anchor rect, flipping to the opposite side when it would leave the viewport. */
+export function placeFloatingByAnchor(anchor: ViewportRect, w: number, h: number, prefer: 'below' | 'above' | 'right' | 'left' = 'below', opts: { align?: 'start' | 'center' | 'end'; gap?: number; margin?: number } = {}): FloatingPos {
+  const margin = opts.margin ?? 8;
+  const gap = opts.gap ?? 4;
+  const align = opts.align ?? 'start';
+  const rightLimit = window.innerWidth - margin;
+  const bottomLimit = window.innerHeight - margin;
+  let x = anchor.left;
+  let y = anchor.bottom + gap;
+  let flipX = false;
+  let flipY = false;
+  if (prefer === 'right' || prefer === 'left') {
+    const openRight = prefer === 'right';
+    x = openRight ? anchor.right + gap : anchor.left - gap - w;
+    if (openRight && x + w > rightLimit) { x = anchor.left - gap - w; flipX = true; }
+    else if (!openRight && x < margin) { x = anchor.right + gap; flipX = true; }
+    y = anchor.top;
+    if (y + h > bottomLimit) { y = anchor.bottom - h; flipY = true; }
+  } else {
+    if (align === 'center') x = anchor.left + anchor.width / 2 - w / 2;
+    else if (align === 'end') x = anchor.right - w;
+    if (x + w > rightLimit) { x = anchor.right - w; flipX = true; }
+    if (x < margin) x = margin;
+    const openBelow = prefer !== 'above';
+    y = openBelow ? anchor.bottom + gap : anchor.top - gap - h;
+    if (openBelow && y + h > bottomLimit) { y = anchor.top - gap - h; flipY = true; }
+    else if (!openBelow && y < margin) { y = anchor.bottom + gap; flipY = true; }
+  }
+  return { ...clampFloating(x, y, w, h, margin), flipX, flipY };
+}

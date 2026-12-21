@@ -267,7 +267,65 @@ export interface Settings {
   seedFindFromSelection: boolean;
   markdownMath: boolean;
   markdownMermaid: boolean;
+  snippets: SnippetDef[];
 }
+
+export interface SnippetDef {
+  id: string;
+  name: string;
+  prefix: string;
+  scope: string;
+  body: string;
+  description?: string;
+}
+
+export const DEFAULT_SNIPPETS: SnippetDef[] = [
+  {
+    id: 'default-meeting', name: '会议记录', prefix: 'meeting', scope: 'markdown',
+    description: '包含日期、议题、结论与待办的会议笔记模板',
+    body: [
+      '# ${1:会议标题}', '', '- 日期：${date} ${time}', '- 参会人：', '- 主题：', '',
+      '## 议题', '', '1. ', '', '## 结论', '', '- ', '', '## 待办', '', '- [ ] ',
+    ].join('\n'),
+  },
+  {
+    id: 'default-daily', name: '每日笔记', prefix: 'daily', scope: 'markdown',
+    description: '当天完成事项、明日计划与备注',
+    body: [
+      '# ${date} 日记', '', '## 今日完成', '- ', '', '## 明日计划', '- ', '', '## 备注', '',
+    ].join('\n'),
+  },
+  {
+    id: 'default-todo', name: '待办事项', prefix: 'todo', scope: 'markdown',
+    description: 'Markdown 任务清单项',
+    body: '- [ ] ${1:待办事项}',
+  },
+  {
+    id: 'default-now', name: '当前日期时间', prefix: 'now', scope: '',
+    description: '插入当前日期与时间（所有语言可用）',
+    body: '${date} ${time}',
+  },
+  {
+    id: 'default-frontmatter', name: '文档 Frontmatter', prefix: 'fm', scope: 'markdown',
+    description: 'Markdown 元数据头部',
+    body: ['---', 'title: ${1:标题}', 'date: ${date}', 'tags: [${2:标签}]', '---', ''].join('\n'),
+  },
+  {
+    id: 'default-codeblock', name: '代码块', prefix: 'code', scope: 'markdown',
+    description: '带语言与代码占位符的围栏代码块',
+    body: ['```${1:语言}', '${2:代码}', '```'].join('\n'),
+  },
+  {
+    id: 'default-table', name: 'Markdown 表格', prefix: 'table', scope: 'markdown',
+    description: '两列表格骨架',
+    body: ['| ${1:列 1} | ${2:列 2} |', '| --- | --- |', '| ${3:内容} | ${4:内容} |'].join('\n'),
+  },
+  {
+    id: 'default-fn', name: '函数定义', prefix: 'fn', scope: 'javascript',
+    description: 'JavaScript 函数骨架',
+    body: ['function ${1:name}(${2:参数}) {', '  ${0}', '}'].join('\n'),
+  },
+];
 
 export const DEFAULT_SEARCH_EXCLUDE = [
   '**/node_modules/**',
@@ -355,6 +413,7 @@ export const DEFAULT_SETTINGS: Settings = {
   seedFindFromSelection: true,
   markdownMath: true,
   markdownMermaid: true,
+  snippets: DEFAULT_SNIPPETS.map((s) => ({ ...s })),
 };
 
 /* ---------------- session ---------------- */

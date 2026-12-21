@@ -10,6 +10,7 @@ import { BUILTIN_THEMES, withCustomThemes, importVscodeTheme, type ThemeDefiniti
 import { COMMANDS, prettyKey, keyEventToString, normalizeKeyString } from '../keys';
 import { fmtBytes, fmtUptime } from '../util';
 import { switchIconTheme } from './iconThemes';
+import { SnippetsTab } from './SnippetsTab';
 import { APP_VERSION } from '../version';
 
 type Patch = Partial<Settings>;
@@ -17,6 +18,7 @@ type Patch = Partial<Settings>;
 const TABS: { id: string; label: string; icon: string }[] = [
   { id: 'appearance', label: '外观', icon: 'palette' },
   { id: 'editor', label: '编辑器', icon: 'fileplus' },
+  { id: 'snippets', label: '代码片段', icon: 'code' },
   { id: 'files', label: '文件与资源管理器', icon: 'folder' },
   { id: 'search', label: '搜索', icon: 'search' },
   { id: 'large', label: '大文件与存储', icon: 'save' },
@@ -460,7 +462,7 @@ function DataTab({ app }: { app: AppApi }) {
     setBusy(false);
   };
   const resetSettings = () => {
-    app.openModal({ type: 'unsaved', message: '将全部设置恢复为默认值？', detail: '标签页、会话与最近文件不受影响；自定义主题与快捷键修改将被清除。', buttons: [{ label: '恢复默认设置', value: 'ok', danger: true }, { label: '取消', value: 'cancel', primary: true }],
+    app.openModal({ type: 'unsaved', message: '将全部设置恢复为默认值？', detail: '标签页、会话与最近文件不受影响；自定义主题、快捷键与代码片段修改将被清除。', buttons: [{ label: '恢复默认设置', value: 'ok', danger: true }, { label: '取消', value: 'cancel', primary: true }],
       resolve: (v) => { if (v !== 'ok') return; app.applySettings(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)), { persist: true }); app.rebuildKeymap(); setErr(null); app.notify('已恢复默认设置', 'success'); } });
   };
   const clearSession = () => {
@@ -556,6 +558,7 @@ export function SettingsModal({ m, app }: { m: Extract<ModalState, { type: 'sett
         <div class="settings-body">
           {tab === 'appearance' && <AppearanceTab app={app} />}
           {tab === 'editor' && <EditorTab app={app} />}
+          {tab === 'snippets' && <SnippetsTab app={app} />}
           {tab === 'files' && <FilesTab app={app} />}
           {tab === 'search' && <SearchTab app={app} />}
           {tab === 'large' && <LargeTab app={app} />}

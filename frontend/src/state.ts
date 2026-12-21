@@ -17,6 +17,7 @@ import { emit } from './bus';
 import { keyEventToString, normalizeKeyString, COMMANDS } from './keys';
 import { canonicalEncodingId } from './encodings';
 import { base64Encode, base64Decode, urlEncode, urlDecode, jsonEscape, jsonUnescape, timestampToDate, dateToTimestamp, sha1Hex, sha256Hex, makeUuid, formatLocalDateTime, jsonToYaml, yamlToJson } from './textTools';
+import { sanitizeSnippets, snippetApplies } from './snippets';
 import { uid, basename, dirname, joinPath, isInside, relativePath, naturalCompare, fmtBytes, matchFilter } from './util';
 import type {
   ModalState, PickerKind, SearchState, NavEntry, ToastItem, DiffSpec, OpenDocOptions, SearchFileResult, SearchHitResult,
@@ -76,7 +77,7 @@ export interface AppState {
   tailTick: number;
   sidebarVisible: boolean;
   paletteOpen: boolean;
-  paletteMode: 'files' | 'commands' | '';
+  paletteMode: 'files' | 'commands' | 'snippets' | '';
   settingsTab: string;
   lastOpenDir: string;
   trashCount: number;
@@ -3471,7 +3472,7 @@ export function useApp() {
 
   /* ======================= palette / pickers ======================= */
 
-  const openPalette = (mode: 'files' | 'commands') => { S.paletteOpen = true; S.paletteMode = mode; force(); };
+  const openPalette = (mode: 'files' | 'commands' | 'snippets') => { S.paletteOpen = true; S.paletteMode = mode; force(); };
   const closePalette = () => { S.paletteOpen = false; S.paletteMode = ''; force(); };
 
   const openPicker = (kind: PickerKind, groupId?: string, tabIndex?: number) => { openModal({ type: 'picker', kind, groupId, tabIndex }); };
@@ -3614,6 +3615,7 @@ export function useApp() {
       if (!settings.search || typeof settings.search !== 'object') settings.search = { ...DEFAULT_SETTINGS.search };
       if (!Array.isArray(settings.search.exclude)) settings.search.exclude = [...DEFAULT_SETTINGS.search.exclude];
       if (!Array.isArray(settings.customThemes)) settings.customThemes = [];
+      settings.snippets = sanitizeSnippets(settings.snippets);
       if (!Array.isArray(settings.recent)) settings.recent = [];
       if (!Array.isArray(settings.favorites)) settings.favorites = [];
       if (!settings.keymap || typeof settings.keymap !== 'object') settings.keymap = { overrides: {} };
@@ -3786,6 +3788,7 @@ export function useApp() {
     'file.save', 'file.saveAll', 'file.saveAs', 'file.open', 'view.commandPalette', 'edit.find', 'edit.replace', 'view.toggleSidebar',
     'view.previewToggle', 'view.wordWrap', 'view.closeTab', 'view.nextTab', 'view.prevTab', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset', 'view.notifications',
     'view.splitRight', 'pref.settings', 'pref.theme', 'view.restoreClosed', 'edit.findNext', 'edit.findPrev', 'view.search', 'view.replaceGlobal', 'view.explorer', 'view.outline', 'pref.language', 'pref.encoding',
+    'snippet.insert',
   ]);
 
   /* ======================= text tools ======================= */
@@ -3849,6 +3852,16 @@ export function useApp() {
     if (d.readonly || d.binary || d.image || d.largeMode === 'giant') { notify('当前文件无法修改', 'warn', { timeout: 1800 }); return; }
     if (!c.insertAtSelections(make)) { notify(`${label}失败`, 'error', { timeout: 1800 }); return; }
     notify(label, 'success', { timeout: 1400 });
+  };
+
+  const applySnippet = (snippetId: string) => {
+    const { d, c } = textToolTarget();
+    if (!d || !c) { notify('没有打开的文本文件', 'info', { timeout: 1600 }); return; }
+    if (d.readonly || d.binary || d.image || d.largeMode === 'giant') { notify('当前文件无法插入代码片段', 'warn', { timeout: 1800 }); return; }
+    const snippet = (S.settings.snippets || []).find((s) => s.id === snippetId);
+    if (!snippet) { notify('找不到该代码片段', 'warn', { timeout: 1600 }); return; }
+    if (!c.insertSnippet(snippet)) { notify('插入代码片段失败', 'error', { timeout: 1800 }); return; }
+    notify(`已插入片段：${snippet.name}`, 'success', { timeout: 1400 });
   };
 
   /* ======================= command dispatch ======================= */
@@ -3998,6 +4011,8 @@ export function useApp() {
       case 'pref.indent': openPicker('indent', S.activeGroup, ti); break;
       case 'pref.keyboard': openModal({ type: 'settings', tab: 'keyboard' }); break;
       case 'pref.copyPath': if (d?.path) void copyPath(d.path, 'full'); break;
+      case 'snippet.insert': if (!d) notify('没有打开的文本文件', 'info', { timeout: 1600 }); else openPalette('snippets'); break;
+      case 'snippet.manage': openModal({ type: 'settings', tab: 'snippets' }); break;
       case 'workbench.focusExplorer': S.sidebarPanel = 'files'; S.sidebarOpen = true; force(); emit('tree-focus'); break;
       case 'workbench.togglePreviewTab': applySettings({ enablePreview: !S.settings.enablePreview }, { persist: true }); break;
       default: break;
@@ -4069,6 +4084,23 @@ export function useApp() {
         { separator: true },
         { label: '清除所有书签', onClick: () => runCommand('bookmark.clear') },
       ] },
+      (() => {
+        const langId = langForDoc(d).id;
+        const applicable = (S.settings.snippets || []).filter((s) => snippetApplies(s, langId));
+        const sub: import('./commands').CtxMenuItem[] = applicable.map((s) => ({
+          label: s.name,
+          shortcut: s.prefix ? `${s.prefix} + Tab` : undefined,
+          onClick: () => applySnippet(s.id),
+          disabled: d.readonly || d.largeMode === 'giant',
+        }));
+        if (!sub.length) sub.push({ label: '当前语言没有可用片段', disabled: true });
+        sub.push(
+          { separator: true },
+          { label: '插入代码片段…', onClick: () => openPalette('snippets'), disabled: d.readonly || d.largeMode === 'giant' },
+          { label: '管理代码片段…', onClick: () => openModal({ type: 'settings', tab: 'snippets' }) },
+        );
+        return { label: '代码片段', submenu: sub };
+      })(),
       { label: '命令面板…', shortcut: 'Ctrl+Shift+P', onClick: () => openPalette('commands') },
       { label: '转到行/列…', shortcut: 'Ctrl+G', onClick: () => openModal({ type: 'gotoLine', groupId: S.activeGroup }) },
       { separator: true },
@@ -4098,7 +4130,7 @@ export function useApp() {
     openFind, changeFindParams, findNext, findReplaceOne, findReplaceAll, findSelectAll, closeFind, syncFindUiFromController, findStateFor,
     openSearchPanel, setSearchMode, scheduleGlobalSearch, runGlobalSearch, stopGlobalSearch, openSearchHit, promptReplaceAll, performGlobalReplace, addFindHistory,
     // misc
-    openPalette, closePalette, openPicker, runCommand, toggleSidebar, zoomFont, copyPath, formatActive, minifyActive, toggleTailFollow, stopTailFollow,
+    openPalette, closePalette, openPicker, runCommand, applySnippet, toggleSidebar, zoomFont, copyPath, formatActive, minifyActive, toggleTailFollow, stopTailFollow,
     // giant file paged viewer
     giantNextPage, giantPrevPage, giantFirstPage, giantLastPage, giantGotoLine, giantReload, giantSetEncoding, giantSetSearchOpen,
     giantUpdateSearchOpts, giantRunSearch, giantStopSearch, giantGotoHit, giantSearchNext, giantHitIndex, giantReplaceDisallowed,

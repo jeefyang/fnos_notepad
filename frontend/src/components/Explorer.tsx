@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AppApi } from '../state';
 import type { Entry } from '../types';
 import type { CtxMenuItem } from '../commands';
 import { FileIcon, Icon } from '../icons';
-import { basename, dirname, fmtDateTime, fmtBytes, isInside, matchFilter } from '../util';
+import { basename, dirname, fmtDateTime, fmtBytes, isInside, matchFilter, placeFloatingByAnchor } from '../util';
 import { on as busOn } from '../bus';
 import { PickerPopover } from './common';
 
@@ -71,6 +71,22 @@ export function Explorer({ app }: { app: AppApi }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [dragPaths, setDragPaths] = useState<string[] | null>(null);
   const [rootPop, setRootPop] = useState(false);
+  const [rootPos, setRootPos] = useState<{ x: number; y: number; flipX: boolean; flipY: boolean } | null>(null);
+  const rootBtnRef = useRef<HTMLButtonElement>(null);
+  const rootPopRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!rootPop) { setRootPos(null); return; }
+    const update = () => {
+      const btn = rootBtnRef.current; const pop = rootPopRef.current;
+      if (!btn || !pop) return;
+      const br = btn.getBoundingClientRect();
+      const pr = pop.getBoundingClientRect();
+      setRootPos(placeFloatingByAnchor(br, pr.width, pr.height, 'below', { align: 'start', gap: 4, margin: 8 }));
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [rootPop]);
   const filterRef = useRef<HTMLInputElement>(null);
   const revealPathRef = useRef<string | null>(null);
   const rafRef = useRef(0);
@@ -598,7 +614,7 @@ export function Explorer({ app }: { app: AppApi }) {
         </div>
       </div>
       <div class="root-wrap">
-        <button class={`root-pill${dropTarget === root ? ' drop-into' : ''}`} title={root} onClick={() => setRootPop((v) => !v)}
+        <button ref={rootBtnRef} class={`root-pill${dropTarget === root ? ' drop-into' : ''}`} title={root} onClick={() => setRootPop((v) => !v)}
           onDragOver={(e) => { if (dirAcceptsDrop(e as DragEvent)) { e.preventDefault(); if (dropTarget !== root) setDropTarget(root); } }}
           onDragLeave={() => { if (dropTarget === root) setDropTarget(null); }}
           onDrop={(e) => { if ((e.target as HTMLElement).closest('.root-pop')) return; void onContainerDrop(e as DragEvent); }}>
@@ -607,7 +623,8 @@ export function Explorer({ app }: { app: AppApi }) {
           <Icon name="chevronD" size={12} cls="sm" />
         </button>
         {rootPop && (
-          <div class="root-pop">
+          <div ref={rootPopRef} class={`root-pop${rootPos?.flipX ? ' flip-x' : ''}${rootPos?.flipY ? ' flip-y' : ''}`}
+            style={{ left: `${rootPos?.x ?? 0}px`, top: `${rootPos?.y ?? 0}px`, visibility: rootPos ? 'visible' : 'hidden' }}>
             <PickerPopover
               title="选择根目录" subtitle={root} searchable={false} anchor="left" width={300}
               sections={[

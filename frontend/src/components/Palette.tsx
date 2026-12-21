@@ -4,6 +4,7 @@ import { api } from '../api';
 import type { Entry } from '../types';
 import { COMMANDS, prettyKey } from '../keys';
 import { FileIcon, Icon } from '../icons';
+import { snippetApplies, snippetScopeLabel } from '../snippets';
 import { basename, dirname, naturalCompare, relativePath } from '../util';
 
 function fuzzyScore(q: string, text: string): number {
@@ -24,6 +25,8 @@ function fuzzyScore(q: string, text: string): number {
 }
 
 interface FileItem { path: string; name: string; kind: 'file' | 'dir' | 'image'; rel: string; }
+interface CmdPaletteItem { kind: 'cmd'; id: string; title: string; category: string; keys: string[]; }
+interface SnippetPaletteItem { kind: 'snippet'; id: string; title: string; category: string; keys: string[]; description?: string; prefix: string; scopeLabel: string; }
 
 export function Palette({ app, onOpenFile }: { app: AppApi; onOpenFile: (path: string, opts?: { preview?: boolean; split?: boolean }) => void }) {
   const S = app.S;
@@ -38,6 +41,14 @@ export function Palette({ app, onOpenFile }: { app: AppApi; onOpenFile: (path: s
   const listRef = useRef<HTMLDivElement>(null);
   const scanAbort = useRef<{ stop: boolean } | null>(null);
   const [recentTick, setRecentTick] = useState(0);
+  const activeSnippetLang = (() => {
+    const d = app.activeDoc();
+    return d ? app.langForDoc(d, (d.text.split('\n', 1)[0] || '')).id : 'plaintext';
+  })();
+  const applicableSnippets = useMemo(
+    () => (S.settings.snippets || []).filter((s) => snippetApplies(s, activeSnippetLang)),
+    [S.settings.snippets, activeSnippetLang],
+  );
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -99,7 +110,7 @@ export function Palette({ app, onOpenFile }: { app: AppApi; onOpenFile: (path: s
     return undefined;
   }, [mode]);
 
-  useEffect(() => { if (mode === 'commands') setFiles([]); }, [mode]);
+  useEffect(() => { if (mode !== 'files') setFiles([]); }, [mode]);
 
   const results = useMemo(() => {
     const ql = q.trim().toLowerCase();
@@ -118,18 +129,52 @@ export function Palette({ app, onOpenFile }: { app: AppApi; onOpenFile: (path: s
         const sc = fuzzyScore(query, c.title) * 1.5 + fuzzyScore(query, `${c.category} ${c.title}`) + Math.max(0, fuzzyScore(query, c.id)) * 0.5;
         const sc2 = query ? fuzzyScore(query, text) : 1;
         return { c, score: query ? Math.max(sc, sc2) : 1 };
-      }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
-      const items = (showAllCommands ? scored : scored.slice(0, 80)).map(({ c }) => ({ kind: 'cmd' as const, id: c.id, title: c.title, category: c.category, keys: keyHints.get(c.id) || [] }));
+      }).filter((x) => x.score > 0);
+      const cmdScored: { item: CmdPaletteItem; score: number }[] = scored.map(({ c, score }) => ({
+        item: { kind: 'cmd', id: c.id, title: c.title, category: c.category, keys: keyHints.get(c.id) || [] }, score,
+      }));
+      const snipScored: { item: SnippetPaletteItem; score: number }[] = applicableSnippets.map((s): { item: SnippetPaletteItem; score: number } => {
+        const scopeLabel = snippetScopeLabel(s.scope);
+        const text = `代码片段: ${s.name} ${s.prefix} ${s.description || ''} ${scopeLabel}`;
+        const sc = fuzzyScore(query, s.name) * 1.5 + fuzzyScore(query, `代码片段 ${s.name}`) + Math.max(0, fuzzyScore(query, s.prefix)) * 0.8;
+        const sc2 = query ? fuzzyScore(query, text) : 1;
+        return {
+          item: {
+            kind: 'snippet', id: s.id, title: `插入片段：${s.name}`, category: '代码片段',
+            keys: s.prefix ? [s.prefix, 'Tab'] : [], description: s.description, prefix: s.prefix, scopeLabel,
+          },
+          score: query ? Math.max(sc, sc2) : 1,
+        };
+      }).filter((x) => x.score > 0);
+      const combined = query ? [...cmdScored, ...snipScored].sort((a, b) => b.score - a.score) : [...cmdScored, ...snipScored];
+      const items = (showAllCommands ? combined : combined.slice(0, 80)).map((x) => x.item);
       // dedupe recent commands first when empty query
       if (!query) {
         const recent = (S.settings as any).commandHistory as string[] | undefined;
         if (recent?.length) {
-          const rec = recent.map((id) => items.find((it) => it.kind === 'cmd' && it.id === id)).filter(Boolean) as typeof items;
+          const rec = recent.map((id) => items.find((it) => it.id === id)).filter(Boolean) as typeof items;
           const rest = items.filter((it) => !rec.includes(it));
           return [...rec, ...rest];
         }
       }
       return items;
+    }
+    if (mode === 'snippets') {
+      const base: SnippetPaletteItem[] = applicableSnippets.map((s) => ({
+        kind: 'snippet', id: s.id, title: s.name, category: '', keys: s.prefix ? [s.prefix, 'Tab'] : [],
+        description: s.description, prefix: s.prefix, scopeLabel: snippetScopeLabel(s.scope),
+      }));
+      if (!ql) return base;
+      return base.map((it) => {
+        const text = `${it.title} ${it.prefix} ${it.description || ''} ${it.scopeLabel}`;
+        const sc = Math.max(
+          fuzzyScore(ql, it.title) * 1.5,
+          fuzzyScore(ql, it.prefix) * 1.1,
+          fuzzyScore(ql, it.description || '') * 0.8,
+          fuzzyScore(ql, text) * 0.7,
+        );
+        return { it, sc };
+      }).filter((x) => x.sc > 0).sort((a, b) => b.sc - a.sc).map((x) => x.it);
     }
     // files
     const lst = [...files];
@@ -144,7 +189,7 @@ export function Palette({ app, onOpenFile }: { app: AppApi; onOpenFile: (path: s
       return { f, sc };
     }).filter((x) => x.sc > 0).sort((a, b) => b.sc - a.sc || naturalCompare(a.f.name, b.f.name)).slice(0, 200).map((x) => x.f);
     return scored;
-  }, [q, mode, files, showAllCommands, recentTick, S.settings.keymap, S.settings.recent]);
+  }, [q, mode, files, showAllCommands, recentTick, S.settings.keymap, S.settings.recent, applicableSnippets]);
 
   useEffect(() => { setIdx(0); }, [q, mode]);
   useEffect(() => {
@@ -158,10 +203,14 @@ export function Palette({ app, onOpenFile }: { app: AppApi; onOpenFile: (path: s
     const split = !!(e && (e as MouseEvent).ctrlKey);
     if (mode === 'commands') {
       app.closePalette();
+      if (item.kind === 'snippet') { app.applySnippet(item.id); return; }
       // record command history
       const hist = [item.id, ...(((S.settings as any).commandHistory as string[]) || []).filter((x) => x !== item.id)].slice(0, 12);
       app.applySettings({ commandHistory: hist } as any, { persist: true });
       app.runCommand(item.id);
+    } else if (mode === 'snippets') {
+      app.closePalette();
+      app.applySnippet(item.id);
     } else {
       app.closePalette();
       if (e && (e as MouseEvent).altKey) onOpenFile(item.path, { preview: false, split: true });
@@ -192,11 +241,13 @@ export function Palette({ app, onOpenFile }: { app: AppApi; onOpenFile: (path: s
 
   return (
     <div class="palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div class="palette" role="dialog" aria-label={mode === 'commands' ? '命令面板' : '快速打开'}>
+      <div class="palette" role="dialog" aria-label={mode === 'commands' ? '命令面板' : mode === 'snippets' ? '插入代码片段' : '快速打开'}>
         <div class="palette-head">
-          {mode === 'commands' ? <span class="palette-icon">{q.startsWith('>') ? '>' : ''}</span> : <Icon name="search" size={15} cls="palette-ic" />}
+          {mode === 'commands' ? <span class="palette-icon">{q.startsWith('>') ? '>' : ''}</span>
+            : mode === 'snippets' ? <span class="palette-icon">{'{}'}</span>
+              : <Icon name="search" size={15} cls="palette-ic" />}
           <input ref={inputRef} class="palette-input" spellcheck={false} autocomplete="off"
-            placeholder={mode === 'commands' ? '输入命令名称（> 前缀可搜索全部）' : '按文件名搜索（支持路径片段，如 notes/read）…'}
+            placeholder={mode === 'commands' ? '输入命令名称（> 前缀可搜索全部）' : mode === 'snippets' ? '搜索代码片段（名称 / 触发词 / 描述）…' : '按文件名搜索（支持路径片段，如 notes/read）…'}
             value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={(e) => onKey(e as KeyboardEvent)} />
           {scanning && mode === 'files' && <span class="palette-scan" title="正在后台索引目录"><span class="spinner sm" /> {scanned}</span>}
           <kbd>Esc</kbd>
@@ -206,23 +257,32 @@ export function Palette({ app, onOpenFile }: { app: AppApi; onOpenFile: (path: s
         )}
         <div class="palette-list" ref={listRef} role="listbox">
           {results.length === 0 && (
-            <div class="palette-empty">{mode === 'files' && scanning ? '正在搜索文件…' : trimmedQ.startsWith('/') && mode === 'files' ? '按 Enter 打开上面的绝对路径' : '没有匹配项'}</div>
+            <div class="palette-empty">{mode === 'files' && scanning ? '正在搜索文件…' : trimmedQ.startsWith('/') && mode === 'files' ? '按 Enter 打开上面的绝对路径' : mode === 'snippets' && applicableSnippets.length === 0 ? '当前语言没有可用片段；可在「设置 → 代码片段」中添加' : '没有匹配项'}</div>
           )}
-          {mode === 'commands'
-            ? (results as any[]).map((it, i) => (
-              <button key={it.id} class={`pal-item${i === idx ? ' on' : ''}`} role="option" aria-selected={i === idx} onMouseEnter={() => setIdx(i)} onClick={(e) => runItem(it, e as MouseEvent)}>
-                <span class="pal-cat">{it.category}</span>
+          {mode === 'snippets'
+            ? (results as SnippetPaletteItem[]).map((it, i) => (
+              <button key={it.id} class={`pal-item${i === idx ? ' on' : ''}`} role="option" aria-selected={i === idx} title={it.description || ''} onMouseEnter={() => setIdx(i)} onClick={(e) => runItem(it, e as MouseEvent)}>
+                <span class="pal-cat">{it.scopeLabel}</span>
                 <span class="pal-title">{highlightMatch(it.title, trimmedQ)}</span>
-                <span class="pal-keys">{it.keys.map((k: string) => <kbd key={k}>{k}</kbd>)}</span>
+                {it.description && <span class="pal-desc">{it.description}</span>}
+                <span class="pal-keys">{it.prefix ? <><kbd>{it.prefix}</kbd><kbd>Tab</kbd></> : <span class="pal-menu-only">仅菜单</span>}</span>
               </button>
             ))
-            : (results as FileItem[]).map((f, i) => (
-              <button key={f.path} class={`pal-item file${i === idx ? ' on' : ''}`} role="option" aria-selected={i === idx} onMouseEnter={() => setIdx(i)} onClick={(e) => runItem(f, e as MouseEvent)}>
-                <FileIcon name={f.name} path={f.path} size={15} kind={f.kind === 'dir' ? 'dir' : 'file'} />
-                <span class="pal-title">{highlightMatch(f.name, trimmedQ)}</span>
-                <span class="pal-path">{highlightPath(f.rel, trimmedQ)}</span>
-              </button>
-            ))}
+            : mode === 'commands'
+              ? (results as (CmdPaletteItem | SnippetPaletteItem)[]).map((it, i) => (
+                <button key={it.id} class={`pal-item${i === idx ? ' on' : ''}`} role="option" aria-selected={i === idx} onMouseEnter={() => setIdx(i)} onClick={(e) => runItem(it, e as MouseEvent)}>
+                  <span class="pal-cat">{it.category}</span>
+                  <span class="pal-title">{highlightMatch(it.title, trimmedQ)}</span>
+                  <span class="pal-keys">{it.keys.map((k: string) => <kbd key={k}>{k}</kbd>)}</span>
+                </button>
+              ))
+              : (results as FileItem[]).map((f, i) => (
+                <button key={f.path} class={`pal-item file${i === idx ? ' on' : ''}`} role="option" aria-selected={i === idx} onMouseEnter={() => setIdx(i)} onClick={(e) => runItem(f, e as MouseEvent)}>
+                  <FileIcon name={f.name} path={f.path} size={15} kind={f.kind === 'dir' ? 'dir' : 'file'} />
+                  <span class="pal-title">{highlightMatch(f.name, trimmedQ)}</span>
+                  <span class="pal-path">{highlightPath(f.rel, trimmedQ)}</span>
+                </button>
+              ))}
           {mode === 'commands' && !showAllCommands && (results as any[]).length >= 80 && (
             <button class="pal-more" onClick={() => setShowAllCommands(true)}>显示剩余命令…</button>
           )}
@@ -230,7 +290,9 @@ export function Palette({ app, onOpenFile }: { app: AppApi; onOpenFile: (path: s
         <div class="palette-foot">
           {mode === 'commands'
             ? <><span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 执行</span><span><kbd>Esc</kbd> 关闭</span></>
-            : <><span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 侧边打开</span><span><kbd>Alt</kbd>+<kbd>Enter</kbd> 拆分打开</span><span><kbd>Esc</kbd> 关闭</span></>}
+            : mode === 'snippets'
+              ? <><span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 插入</span><span><kbd>Esc</kbd> 关闭</span></>
+              : <><span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 侧边打开</span><span><kbd>Alt</kbd>+<kbd>Enter</kbd> 拆分打开</span><span><kbd>Esc</kbd> 关闭</span></>}
           <span class="flex1" />
           <span>{results.length} 项{scanning && mode === 'files' ? '（索引中…）' : ''}</span>
         </div>
