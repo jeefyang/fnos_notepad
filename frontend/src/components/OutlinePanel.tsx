@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AppApi } from '../state';
 import { FileIcon, Icon } from '../icons';
 import { buildOutline, outlineModeFor, type OutlineItem, type OutlineMode, type OutlineResult } from '../outline';
+import { HeaderActions } from './common';
 
 const MAX_ROWS = 900;
 const MODE_LABEL: Record<OutlineMode, string> = {
@@ -211,12 +212,12 @@ export function OutlinePanel({ app }: { app: AppApi }) {
     <>
       <div class="vf-head">
         <span class="vf-title">大纲</span>
-        <div class="vf-head-acts">
-          <button class="ibtn" title="全部展开" disabled={!hasContainers} onClick={expandAll}><Icon name="expand" size={14} /></button>
-          <button class="ibtn" title="全部折叠" disabled={!hasContainers} onClick={collapseAll}><Icon name="collapse" size={14} /></button>
-          <button class="ibtn" title="刷新大纲" disabled={!canOutline} onClick={() => setReloadTick((v) => v + 1)}><Icon name="refresh" size={14} /></button>
-          <button class="ibtn side-collapse" title="收起侧栏 (Ctrl+B)" onClick={() => app.toggleSidebar()}><Icon name="sidebar" size={15} /></button>
-        </div>
+        <HeaderActions actions={[
+          { title: '全部展开', icon: 'expand', disabled: !hasContainers, onClick: expandAll },
+          { title: '全部折叠', icon: 'collapse', disabled: !hasContainers, onClick: collapseAll },
+          { title: '刷新大纲', icon: 'refresh', disabled: !canOutline, onClick: () => setReloadTick((v) => v + 1) },
+          { title: '收起侧栏 (Ctrl+B)', icon: 'sidebar', className: 'side-collapse', onClick: () => app.toggleSidebar() },
+        ]} />
       </div>
       <div class="ol-doc">
         {doc ? <FileIcon name={doc.name} path={doc.path || ''} size={15} /> : <Icon name="outline" size={15} />}

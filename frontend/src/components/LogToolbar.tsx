@@ -114,6 +114,8 @@ export function LogToolbar({ app, doc }: { app: AppApi; doc: DocModel }) {
       {active && (
         <button type="button" class="ibtn" title="清除过滤" onClick={clear}><Icon name="close" size={13} /></button>
       )}
+      <button type="button" class="ibtn log-bar-close" title="隐藏日志过滤栏" aria-label="隐藏日志过滤栏"
+        onClick={() => { doc.logBarHidden = true; app.force(); }}><Icon name="close" size={13} /></button>
     </div>
   );
 }

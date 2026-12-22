@@ -4,6 +4,7 @@ import type { TodoItem, TodoScanResult } from '../types';
 import { api, errorMessage } from '../api';
 import { FileIcon, Icon } from '../icons';
 import { basename, relativePath } from '../util';
+import { HeaderActions } from './common';
 
 const DEFAULT_KW = 'TODO,FIXME,HACK,XXX,BUG';
 const MAX_ROWS = 1200;
@@ -131,10 +132,10 @@ export function TodoPanel({ app }: { app: AppApi }) {
     <>
       <div class="vf-head">
         <span class="vf-title">TODO / FIXME</span>
-        <div class="vf-head-acts">
-          <button class="ibtn" title="重新扫描" disabled={loading} onClick={() => setTick((v) => v + 1)}><Icon name="refresh" size={14} /></button>
-          <button class="ibtn side-collapse" title="收起侧栏 (Ctrl+B)" onClick={() => app.toggleSidebar()}><Icon name="sidebar" size={15} /></button>
-        </div>
+        <HeaderActions actions={[
+          { title: '重新扫描', icon: 'refresh', disabled: loading, onClick: () => setTick((v) => v + 1) },
+          { title: '收起侧栏 (Ctrl+B)', icon: 'sidebar', className: 'side-collapse', onClick: () => app.toggleSidebar() },
+        ]} />
       </div>
       <div class="todo-controls">
         <div class="todo-seg" role="tablist">

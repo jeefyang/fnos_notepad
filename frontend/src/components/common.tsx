@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { Icon } from '../icons';
-import { cx, copyText, fmtBytes, fmtDateTime, placeFloatingAtPoint } from '../util';
+import { cx, copyText, fmtBytes, fmtDateTime, placeFloatingAtPoint, placeFloatingByAnchor } from '../util';
 
 /* ---------- Toast / notification center ---------- */
 export type ToastKind = 'info' | 'success' | 'warn' | 'error';
@@ -298,6 +298,112 @@ export function IconButton({ name, title, onClick, active, disabled, size = 15, 
     <button class={cx('ibtn', active && 'on', className)} title={title} aria-label={title} disabled={disabled} onClick={(e) => onClick?.(e as MouseEvent)}>
       <Icon name={name} size={size} />
     </button>
+  );
+}
+
+export interface HeaderAction {
+  key?: string;
+  title: string;
+  icon: string;
+  onClick: () => void;
+  disabled?: boolean;
+  active?: boolean;
+  className?: string;
+  size?: number;
+}
+
+const HEAD_ACT_W = 24;
+const HEAD_ACT_GAP = 2;
+
+function headActionsWidth(count: number, withMore: boolean): number {
+  return count * HEAD_ACT_W + Math.max(0, count - 1) * HEAD_ACT_GAP + (withMore ? HEAD_ACT_W + (count > 0 ? HEAD_ACT_GAP : 0) : 0);
+}
+
+/** Panel header action icons that collapse into a "…" dropdown when the sidebar is too narrow. */
+export function HeaderActions({ actions }: { actions: HeaderAction[] }) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const [visibleCount, setVisibleCount] = useState(actions.length);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const n = actions.length;
+
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const compute = () => {
+      const w = el.clientWidth;
+      let next = n;
+      if (n > 0 && headActionsWidth(n, false) > w) {
+        next = n - 1;
+        while (next > 0 && headActionsWidth(next, true) > w) next--;
+      }
+      setVisibleCount((cur) => (cur === next ? cur : next));
+    };
+    compute();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(compute);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', compute);
+    return () => window.removeEventListener('resize', compute);
+  }, [n]);
+
+  const hidden = actions.slice(visibleCount);
+  const showMore = hidden.length > 0;
+  useEffect(() => { if (!showMore && open) setOpen(false); }, [showMore, open]);
+
+  useLayoutEffect(() => {
+    if (!open) { setPos(null); return; }
+    const update = () => {
+      const btn = moreRef.current; const pop = popRef.current;
+      if (!btn || !pop) return;
+      const br = btn.getBoundingClientRect();
+      const pr = pop.getBoundingClientRect();
+      const p = placeFloatingByAnchor(br, pr.width, pr.height, 'below', { align: 'end', gap: 4, margin: 8 });
+      setPos({ x: p.x, y: p.y });
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [open, visibleCount, actions.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (popRef.current?.contains(e.target as Node) || moreRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    window.addEventListener('mousedown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => { window.removeEventListener('mousedown', onDown, true); window.removeEventListener('keydown', onKey, true); };
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} class="vf-head-acts">
+      {actions.slice(0, visibleCount).map((a, i) => (
+        <IconButton key={a.key || i} name={a.icon} title={a.title} active={a.active} disabled={a.disabled} size={a.size} className={a.className} onClick={a.onClick} />
+      ))}
+      {showMore && (
+        <button ref={moreRef} class={cx('ibtn head-acts-more', open && 'on')} title="更多操作" aria-label="更多操作" aria-haspopup="menu" aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}>
+          <Icon name="more" size={15} />
+        </button>
+      )}
+      {open && showMore && (
+        <div ref={popRef} class="head-acts-pop" role="menu" style={{ left: `${pos?.x ?? 0}px`, top: `${pos?.y ?? 0}px`, visibility: pos ? 'visible' : 'hidden' }}>
+          {hidden.map((a, i) => (
+            <button key={a.key || i} class={cx('head-acts-pop-item', a.active && 'on')} role="menuitem" disabled={a.disabled} title={a.title}
+              onClick={() => { setOpen(false); a.onClick(); }}>
+              <Icon name={a.icon} size={a.size ?? 15} /><span>{a.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

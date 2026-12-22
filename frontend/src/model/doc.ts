@@ -67,6 +67,7 @@ export interface DocModel {
   tailMode: boolean;         // log follow
   tailOffset: number;
   logFilter?: { query: string; level: LogLevelFilter };
+  logBarHidden?: boolean;
   loadedOnce?: boolean;
   recoveredDraft?: boolean;
   warnedExternalResolved?: number;
@@ -79,6 +80,15 @@ export interface DocModel {
 let keySeq = 0;
 export function newDocKey(): string {
   return 'doc' + (++keySeq) + '_' + Date.now().toString(36);
+}
+
+/** Whether the document can show the side-by-side preview pane (Markdown, CSV, JSON/YAML tree). */
+export function canPreviewDocument(
+  doc: Pick<DocModel, 'binary' | 'image' | 'missing' | 'largeMode'> | null | undefined,
+  lang: { id?: string; format?: string } | null | undefined,
+): boolean {
+  if (!doc || doc.binary || doc.image || doc.missing || doc.largeMode !== 'normal') return false;
+  return lang?.id === 'markdown' || lang?.id === 'csv' || lang?.id === 'tsv' || lang?.format === 'json' || lang?.format === 'yaml';
 }
 
 export function createEmptyDoc(untitledName: string, settings: { filesEncoding: string; filesEol: string; tabSize: number }): DocModel {

@@ -5,7 +5,7 @@ import type { CtxMenuItem } from '../commands';
 import { FileIcon, Icon } from '../icons';
 import { basename, dirname, fmtDateTime, fmtBytes, isInside, matchFilter, placeFloatingByAnchor } from '../util';
 import { on as busOn } from '../bus';
-import { PickerPopover } from './common';
+import { PickerPopover, HeaderActions } from './common';
 
 const TREE_INDENTS = [8, 20, 32, 44, 56, 61, 66, 71, 76];
 const ROW_H = 25;
@@ -609,13 +609,13 @@ export function Explorer({ app }: { app: AppApi }) {
     <>
       <div class="vf-head">
         <span class="vf-title">资源管理器</span>
-        <div class="vf-head-acts">
-          <button class="ibtn" title="新建文件" onClick={() => app.createEntry(targetDirForCreate(), 'file')}><Icon name="fileplus" size={15} /></button>
-          <button class="ibtn" title="新建文件夹" onClick={() => app.createEntry(targetDirForCreate(), 'folder')}><Icon name="folderplus" size={15} /></button>
-          <button class="ibtn" title="上传文件" onClick={() => app.pickAndUpload(targetDirForCreate())}><Icon name="upload" size={15} /></button>
-          <button class="ibtn" title="刷新资源管理器" onClick={() => app.refreshTree()}><Icon name="refresh" size={15} /></button>
-          <button class="ibtn side-collapse" title="收起侧栏 (Ctrl+B)" onClick={() => app.toggleSidebar()}><Icon name="sidebar" size={15} /></button>
-        </div>
+        <HeaderActions actions={[
+          { title: '新建文件', icon: 'fileplus', onClick: () => app.createEntry(targetDirForCreate(), 'file') },
+          { title: '新建文件夹', icon: 'folderplus', onClick: () => app.createEntry(targetDirForCreate(), 'folder') },
+          { title: '上传文件', icon: 'upload', onClick: () => app.pickAndUpload(targetDirForCreate()) },
+          { title: '刷新资源管理器', icon: 'refresh', onClick: () => app.refreshTree() },
+          { title: '收起侧栏 (Ctrl+B)', icon: 'sidebar', className: 'side-collapse', onClick: () => app.toggleSidebar() },
+        ]} />
       </div>
       <div class="root-wrap">
         <button ref={rootBtnRef} class={`root-pill${dropTarget === root ? ' drop-into' : ''}`} title={root} onClick={() => setRootPop((v) => !v)}

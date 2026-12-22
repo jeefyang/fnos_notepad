@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AppApi } from '../state';
 import type { GroupState } from '../model/groups';
 import type { DocModel, GiantSearchHit } from '../model/doc';
+import { canPreviewDocument } from '../model/doc';
 import type { TabSession } from '../types';
 import type { ThemeDefinition } from '../themes';
 import type { EditorController } from '../editor/controller';
@@ -307,18 +308,18 @@ function GiantBar({ app, doc, group }: { app: AppApi; doc: DocModel; group: Grou
 }
 
 /* ---------------- Markdown preview pane ---------------- */
-function MarkdownPane({ doc, text, scrollSync, width, onWidth, isMd, structured, theme, math, mermaid, editable, onEditText }: { doc: DocModel; text: string; scrollSync: ReturnType<typeof makeScrollSync>; width: number; onWidth: (w: number) => void; isMd: boolean; structured: 'json' | 'yaml' | null; theme: ThemeDefinition; math: boolean; mermaid: boolean; editable: boolean; onEditText: (next: string) => boolean }) {
+function MarkdownPane({ doc, text, scrollSync, width, onWidth, onClose, isMd, structured, theme, math, mermaid, editable, onEditText }: { doc: DocModel; text: string; scrollSync: ReturnType<typeof makeScrollSync>; width: number; onWidth: (w: number) => void; onClose: () => void; isMd: boolean; structured: 'json' | 'yaml' | null; theme: ThemeDefinition; math: boolean; mermaid: boolean; editable: boolean; onEditText: (next: string) => boolean }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   return (
     <section class="vf-preview" ref={wrapRef} style={{ width: width < 1 ? `${Math.round(width * 100)}%` : `${width}px` }}>
       {isMd
-        ? <LazyPreview name="MarkdownPreview" props={{ doc, initialText: text, scrollSync, theme, math, mermaid, editable, onEditText }} />
+        ? <LazyPreview name="MarkdownPreview" props={{ doc, initialText: text, scrollSync, theme, math, mermaid, editable, onEditText, onClose }} />
         : structured
-          ? <StructuredPreview doc={doc} text={text} kind={structured} onJumpLine={(line) => {
+          ? <StructuredPreview doc={doc} text={text} kind={structured} onClose={onClose} onJumpLine={(line) => {
             const ev = new CustomEvent('fnpad-goto-line', { detail: { key: doc.key, line } });
             window.dispatchEvent(ev);
           }} />
-          : <LazyPreview name="CsvPreview" props={{ doc, text, editable, onChange: onEditText, onJumpLine: (line: number) => {
+          : <LazyPreview name="CsvPreview" props={{ doc, text, editable, onChange: onEditText, onClose, onJumpLine: (line: number) => {
             const ev = new CustomEvent('fnpad-goto-line', { detail: { key: doc.key, line } });
             window.dispatchEvent(ev);
           } }} />}
@@ -414,10 +415,9 @@ export function GroupView({ app, group }: { app: AppApi; group: GroupState }) {
 
   const lang = doc ? app.langForDoc(doc, (doc.text.split('\n', 1)[0] || '')) : null;
   const isMd = !!doc && lang?.id === 'markdown' && !doc.binary && !doc.image;
-  const isCsv = !!doc && (lang?.id === 'csv' || lang?.id === 'tsv') && !doc.binary && !doc.image;
   const structuredKind: 'json' | 'yaml' | null = !!doc && !doc.binary && !doc.image && lang?.format === 'json' ? 'json' : !!doc && !doc.binary && !doc.image && lang?.format === 'yaml' ? 'yaml' : null;
   const isLogDoc = !!doc && !doc.binary && !doc.image && !doc.missing && doc.largeMode !== 'giant' && (lang?.id === 'log' || doc.name.toLowerCase().endsWith('.log'));
-  const canPreview = !!doc && !doc.binary && !doc.image && !doc.missing && doc.largeMode === 'normal' && (isMd || isCsv || !!structuredKind);
+  const canPreview = canPreviewDocument(doc, lang);
   const previewOn = !!doc && g.preview.enabled && canPreview;
   const narrowMode: 'edit' | 'preview' = (S as any).narrowMode === 'preview' ? 'preview' : 'edit';
   const showPreview = previewOn && ((S.narrow && narrowMode === 'preview') || !S.narrow);
@@ -533,7 +533,7 @@ export function GroupView({ app, group }: { app: AppApi; group: GroupState }) {
       <>
         <div class="editor-area">
           {doc.largeMode === 'giant' && doc.giant && <GiantBar app={app} doc={doc} group={g} />}
-          {isLogDoc && <LogToolbar key={doc.key} app={app} doc={doc} />}
+          {isLogDoc && !doc.logBarHidden && <LogToolbar key={doc.key} app={app} doc={doc} />}
           {doc.giant && doc.giant.error && (
             <div class="giant-error" role="alert">
               <Icon name="warn" size={16} />
@@ -561,6 +561,7 @@ export function GroupView({ app, group }: { app: AppApi; group: GroupState }) {
     const previewEl = showPreview ? (
       <MarkdownPane doc={doc} text={doc.text} scrollSync={scrollSyncRef.current} isMd={isMd} structured={structuredKind} theme={S.theme} math={S.settings.markdownMath !== false} mermaid={S.settings.markdownMermaid !== false} width={g.preview.width || S.previewWidth || 0.4}
         editable={!doc.readonly} onEditText={(next) => app.replaceDocText(doc, next)}
+        onClose={() => app.closePreviewPane(g.id)}
         onWidth={(w) => { g.preview.width = w; app.scheduleSessionSave(); app.force(); }} />
     ) : null;
     return <div class={`group-content${previewOn ? ' has-preview' : ''}`}>{editorEl}{previewEl}</div>;

@@ -4,7 +4,7 @@ import { encodingLabel } from './components/StatusBar';
 import type { Entry, Settings, TabSession, Eol, LayoutNode, Sysinfo } from './types';
 import { DEFAULT_SETTINGS } from './types';
 import type { DocModel, GiantPageState, GiantSearchState } from './model/doc';
-import { createEmptyDoc, detectIndentation } from './model/doc';
+import { createEmptyDoc, detectIndentation, canPreviewDocument } from './model/doc';
 import { newGroup, splitLeaf, removeLeaf, pruneLayout, isValidLayout, allGroupIds, type GroupState } from './model/groups';
 import { BUILTIN_THEMES, applyThemeVars, withCustomThemes, type ThemeDefinition } from './themes';
 import { EditorController } from './editor/controller';
@@ -1847,7 +1847,10 @@ export function useApp() {
       void ce.ctrl.loadLanguage(lang);
       reconfigAppearanceForDoc(d, ce.ctrl);
     }
-    if (langId && langId !== 'markdown' && g.preview.enabled) { g.preview.enabled = false; }
+    if (langId && g.preview.enabled && !canPreviewDocument(d, lang)) {
+      g.preview.enabled = false;
+      if (S.narrow) (S as any).narrowMode = 'edit';
+    }
     validateAndDiagnose(d, ce?.ctrl);
     scheduleSessionSave();
     notify(`语言模式：${lang.name}${langId ? '（手动指定）' : '（自动探测）'}`, 'info', { timeout: 1800 });
@@ -1881,10 +1884,17 @@ export function useApp() {
     const t = g.tabs[g.activeTab];
     const d = t && !t.diff ? S.docs.get(docKeyOfTab(t)) : null;
     const lang = d ? langForDoc(d) : null;
-    const langId = lang?.id || '';
-    const canPreview = !!d && !d.binary && !d.image && d.largeMode === 'normal' && (langId === 'markdown' || langId === 'csv' || langId === 'tsv' || lang?.format === 'json' || lang?.format === 'yaml');
-    if (!canPreview) { notify('当前文件不支持预览分栏', 'warn', { timeout: 1800 }); return; }
-    g.preview.enabled = !g.preview.enabled;
+    if (!canPreviewDocument(d, lang)) { notify('当前文件不支持预览分栏', 'warn', { timeout: 1800 }); return; }
+    const next = !g.preview.enabled;
+    g.preview.enabled = next;
+    if (S.narrow) (S as any).narrowMode = next ? 'preview' : 'edit';
+    force(); scheduleSessionSave();
+  };
+
+  const closePreviewPane = (groupId?: string) => {
+    const g = groupById(groupId || S.activeGroup); if (!g || !g.preview.enabled) return;
+    g.preview.enabled = false;
+    if (S.narrow) (S as any).narrowMode = 'edit';
     force(); scheduleSessionSave();
   };
 
@@ -4274,7 +4284,7 @@ export function useApp() {
     splitEditor, closeGroup, closeOtherGroups, mergeAllGroups, presetLayout, moveTab, moveTabToNewGroup, focusGroup, focusGroupByIndex,
     saveDoc, saveAll, openSaveAsForDoc, reloadTabFromDisk, reloadTabFromDiskAny, replaceDocText, compareWithDisk, compareWithDiskForDoc, compareFiles, openFolderCompare, compareWithClipboard, openDiffModal, confirmLargeDiff, restoreVersionToEditor,
     printActiveDoc, insertMarkdownToc, formatMarkdownTablesCmd, checkMarkdownLinks, revealLocation,
-    setEncodingForTab, setBomForTab, setEolForTab, setIndentForTab, setLanguageForTab, toggleWordWrapForTab, togglePreviewPane, openHistory, openModalRef: openModal,
+    setEncodingForTab, setBomForTab, setEolForTab, setIndentForTab, setLanguageForTab, toggleWordWrapForTab, togglePreviewPane, closePreviewPane, openHistory, openModalRef: openModal,
     // explorer
     refreshDir, refreshTree, toggleDir, openFolderAsRoot, locateInTree, createEntry, submitInlineEdit, cancelInlineEdit, renameEntry, openBatchRename, openBatchConvert, batchRename, batchConvertFiles, deleteEntries, copyEntries, pasteInto, moveEntriesTo,
     pickAndUpload, uploadFiles, downloadPath, toggleFavorite, showFileInfo, currentExplorerDir, updateTrashCount, updatePathsAfterMove, sortEntries,

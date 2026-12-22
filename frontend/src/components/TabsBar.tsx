@@ -4,6 +4,7 @@ import type { GroupState } from '../model/groups';
 import type { TabSession } from '../types';
 import { FileIcon, Icon } from '../icons';
 import { basename } from '../util';
+import { canPreviewDocument } from '../model/doc';
 import { openTabDrag } from './tabDrag';
 
 export function TabsBar({ app, group }: { app: AppApi; group: GroupState }) {
@@ -15,9 +16,9 @@ export function TabsBar({ app, group }: { app: AppApi; group: GroupState }) {
 
   const activeTab = g.tabs[g.activeTab];
   const activeDoc = activeTab && !activeTab.diff ? S.docs.get(app.docKeyOfTab(activeTab)) : null;
-  const langId = activeDoc ? app.langForDoc(activeDoc).id : '';
-  const canMdPreview = !!activeDoc && !activeDoc.binary && !activeDoc.image && activeDoc.largeMode === 'normal' && (langId === 'markdown' || langId === 'csv' || langId === 'tsv');
-  const showPreviewBtn = canMdPreview && !S.narrow;
+  const activeLang = activeDoc ? app.langForDoc(activeDoc) : null;
+  const canPreview = canPreviewDocument(activeDoc, activeLang);
+  const showPreviewBtn = canPreview && !S.narrow;
   const previewOn = g.preview.enabled;
 
   // keep active tab visible
@@ -183,15 +184,24 @@ export function TabsBar({ app, group }: { app: AppApi; group: GroupState }) {
       </div>
       <button class="vf-plus" title="新建文本文件 (Ctrl+N)" aria-label="新建标签页" onClick={(e) => { e.stopPropagation(); plusClick(); }}><Icon name="plus" size={15} /></button>
       <div class="sp" />
-      {S.narrow && canMdPreview && (
+      {S.narrow && canPreview && (
         <div class="vf-narrow-seg" role="tablist" aria-label="窄屏模式">
           {(['edit', 'preview'] as const).map((m) => (
-            <button key={m} class={((S as any).narrowMode || 'edit') === m ? 'on' : ''} onClick={() => { (S as any).narrowMode = m; app.force(); }}>{m === 'edit' ? '编辑' : '预览'}</button>
+            <button key={m} class={(previewOn && (S as any).narrowMode === 'preview' ? 'preview' : 'edit') === m ? 'on' : ''}
+              onClick={() => {
+                if (m === 'preview') {
+                  if (!g.preview.enabled) app.togglePreviewPane(g.id);
+                  else { (S as any).narrowMode = 'preview'; app.force(); }
+                } else {
+                  (S as any).narrowMode = 'edit';
+                  app.force();
+                }
+              }}>{m === 'edit' ? '编辑' : '预览'}</button>
           ))}
         </div>
       )}
       {showPreviewBtn && (
-        <button class={`vf-tool preview-toggle${previewOn ? ' on' : ''}`} title="切换 Markdown 预览分栏 (Ctrl+Shift+V)" onClick={() => app.togglePreviewPane(g.id)}>
+        <button class={`vf-tool preview-toggle${previewOn ? ' on' : ''}`} title="切换预览分栏 (Ctrl+Shift+V)" onClick={() => app.togglePreviewPane(g.id)}>
           <Icon name="eye" size={14} /><span>预览</span>
         </button>
       )}

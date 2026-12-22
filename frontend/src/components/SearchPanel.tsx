@@ -4,6 +4,7 @@ import { FileIcon, Icon } from '../icons';
 import { basename, dirname, relativePath } from '../util';
 import { on as busOn } from '../bus';
 import { highlightLine } from '../editor/search';
+import { HeaderActions } from './common';
 
 export function SearchPanel({ app }: { app: AppApi }) {
   const S = app.S;
@@ -88,11 +89,11 @@ export function SearchPanel({ app }: { app: AppApi }) {
     <>
       <div class="vf-head">
         <span class="vf-title">搜索与替换</span>
-        <div class="vf-head-acts">
-          {!openMode && <button class={`ibtn${st.showDetails || showScope ? ' on' : ''}`} title="切换搜索详情（包含/排除）" onClick={() => { S.search.showDetails = !S.search.showDetails; app.force(); }}><Icon name="more" size={15} /></button>}
-          <button class="ibtn" title="刷新" onClick={() => { if (st.query.trim()) void app.runGlobalSearch({ confirm: true }); }}><Icon name="refresh" size={15} /></button>
-          <button class="ibtn side-collapse" title="收起侧栏 (Ctrl+B)" onClick={() => app.toggleSidebar()}><Icon name="sidebar" size={15} /></button>
-        </div>
+        <HeaderActions actions={[
+          ...(!openMode ? [{ key: 'details', title: '切换搜索详情（包含/排除）', icon: 'more', active: st.showDetails || showScope, onClick: () => { S.search.showDetails = !S.search.showDetails; app.force(); } }] : []),
+          { title: '刷新', icon: 'refresh', onClick: () => { if (st.query.trim()) void app.runGlobalSearch({ confirm: true }); } },
+          { title: '收起侧栏 (Ctrl+B)', icon: 'sidebar', className: 'side-collapse', onClick: () => app.toggleSidebar() },
+        ]} />
       </div>
       <div class="sr-body">
         <div class="sr-modes" role="tablist" title="搜索范围">

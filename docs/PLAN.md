@@ -1647,3 +1647,13 @@ checkport             = false
   - 输入/滚动/查找定位时实时同步高亮层纵向偏移（`translateY(-scrollTop)`）；切换语法语言立即刷新编辑高亮（纯文本自动隐藏高亮层），保存/取消/恢复草稿与冲突提示条布局均兼容。
 - **应用图标更新**：根目录新 `gemini-svg.svg`（512×512，蓝色渐变圆角底 + 白色牛角与文档框 + 蓝色文本行/青色光标）替换 `frontend/public/app-icon.svg` 与 `ui-preview/app-icon.svg`，重建 `ui-preview/index.html` 内嵌 data URI，并用 ImageMagick 重新导出 `packaging/fnpad/ICON.PNG`（64×64）、`ICON_256.PNG`（256×256）与 `app/ui/images/icon_64.png`、`icon_256.png`（8-bit sRGB RGBA，透明底角）。
 - **验证**：`npx tsc --noEmit` 通过；浏览器 375px 与 320px 移动端实测：`demo.js` 编辑态注释/关键字/函数名/字符串/数字均按主题着色，textarea 与高亮层 padding、行高（26.4px）、字体、换行规则一致，320px 无横向溢出；输入 155 行（含软换行、空行、末尾空行）草稿后高亮层高度与 textarea `scrollHeight` 差值 0，`scrollTop=520` 时高亮层 `translateY(-520px)` 精确同步；编辑态查找 `BOTTOM_MARKER` 显示 1/1、textarea 选中文本并滚动到 `scrollTop=7213.33`，高亮层同步同值偏移，关闭查找后焦点回到 textarea 且高亮保持；切换语法为「纯文本」时高亮层隐藏、textarea 显示纯文本，切回 JavaScript 恢复高亮；320px 编辑底栏四按钮无溢出，编辑区无截断行数统计；取消编辑后 reading 视图恢复且未保存测试草稿已清理。图标：`frontend/public/app-icon.svg`、`ui-preview/app-icon.svg` 与源文件一致，`ui-preview/index.html` 已内嵌新图标，PNG 尺寸 64×64/256×256、8-bit sRGB RGBA、四角透明。新包 `dist/fnpad-1.0.5.fpk` 已生成，真机手机飞牛 App 效果待用户确认。
+
+### 12.33 预览分栏可关闭、侧栏图标溢出折叠与日志栏隐藏（v1.0.6，2026-12-22）
+
+- **预览分栏关闭**：
+  - 新增共享判断 `canPreviewDocument(doc, lang)`（`model/doc.ts`），统一 `GroupView`、`TabsBar`、`state.ts` 的预览支持范围（Markdown、CSV/TSV、JSON/YAML 对象树）；修复 JSON/YAML 预览分栏可通过快捷键/同组状态打开但标签栏不显示预览开关、窄屏“编辑/预览”切换不生效的问题。
+  - 预览面板头部统一提供关闭按钮（Markdown 预览、CSV 表格、JSON/YAML 对象树），点击调用新增 `closePreviewPane(groupId)` 关闭预览并回到编辑器；窄屏下关闭预览同步把分段模式切回「编辑」，重新点击「预览」会自动开启分栏。
+  - 切换语言时仅当新语言不再支持预览才关闭预览分栏（此前切换非 Markdown 语言会误关 CSV/JSON/YAML 预览）。
+- **侧栏标题操作图标溢出折叠**：新增通用 `HeaderActions` 组件（`common.tsx`），通过 `ResizeObserver` 测量面板标题栏可用宽度，放不下时将末尾操作图标收进 `...` 按钮，点击弹出下拉菜单显示图标 + 操作名称；已替换资源管理器、搜索与替换、大纲、TODO、最近文件、主题、图标库、快速设置全部侧栏标题栏，侧栏缩窄到 180px 时不再挤出面板边界与标签图标重叠。
+- **日志过滤栏隐藏**：`.log-bar` 最右侧新增隐藏按钮（`doc.logBarHidden`），隐藏后状态栏出现「日志过滤」按钮可重新显示，原过滤条件保留。
+- **验证**：`npx tsc --noEmit` 通过；浏览器桌面端实测：JSON/YAML 文件标签栏显示「预览」开关（`previewBtn.title="切换预览分栏 (Ctrl+Shift+V)"`），点击生成对象树（5 行）并出现关闭按钮（24×24），关闭后预览消失、编辑器恢复全宽；CSV 表格预览关闭按钮位于 `.csv-bar` 右侧且关闭正常；Markdown 预览头部关闭按钮正常；1000px 窄屏 JSON 分段「编辑/预览」点击可打开预览、关闭按钮回到编辑且分段状态恢复「编辑」；资源管理器侧栏缩至 180px 时标题栏显示 2 个图标 + `...`，下拉菜单包含「上传文件 / 刷新资源管理器 / 收起侧栏 (Ctrl+B)」，点击「收起侧栏」生效，状态栏按钮可恢复；日志文件隐藏过滤栏后状态栏显示「日志过滤」，点击恢复且 `ERROR` 过滤词保留。临时测试文件已清理。新包 `dist/fnpad-1.0.6.fpk` 已生成。

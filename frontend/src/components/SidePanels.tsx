@@ -5,7 +5,7 @@ import { switchIconTheme } from './iconThemes';
 import { IconPackManager } from './IconPackManager';
 import { BUILTIN_THEMES, withCustomThemes } from '../themes';
 import { basename, fmtBytes, relTime, relativePath } from '../util';
-import { Toggle } from './common';
+import { Toggle, HeaderActions } from './common';
 
 /* ---------------- Recent files panel ---------------- */
 export function RecentPanel({ app }: { app: AppApi }) {
@@ -16,10 +16,10 @@ export function RecentPanel({ app }: { app: AppApi }) {
     <>
       <div class="vf-head">
         <span class="vf-title">最近文件</span>
-        <div class="vf-head-acts">
-          <button class="ibtn" title="清空最近文件" disabled={!recent.length} onClick={() => { app.applySettings({ recent: [] }, { persist: true }); app.notify('已清空最近文件', 'info', { timeout: 1500 }); }}><Icon name="close" size={14} /></button>
-          <button class="ibtn side-collapse" title="收起侧栏 (Ctrl+B)" onClick={() => app.toggleSidebar()}><Icon name="sidebar" size={15} /></button>
-        </div>
+        <HeaderActions actions={[
+          { title: '清空最近文件', icon: 'close', disabled: !recent.length, onClick: () => { app.applySettings({ recent: [] }, { persist: true }); app.notify('已清空最近文件', 'info', { timeout: 1500 }); } },
+          { title: '收起侧栏 (Ctrl+B)', icon: 'sidebar', className: 'side-collapse', onClick: () => app.toggleSidebar() },
+        ]} />
       </div>
       <div class="vf-panel-list">
         {recent.length === 0 && <div class="tree-empty">还没有打开过文件<br /><span class="muted">Ctrl+P 可快速打开</span></div>}
@@ -63,10 +63,10 @@ export function ThemePanel({ app }: { app: AppApi }) {
     <>
       <div class="vf-head">
         <span class="vf-title">主题</span>
-        <div class="vf-head-acts">
-          <button class="ibtn" title="打开外观设置" onClick={() => { S.settingsTab = 'appearance'; app.openModal({ type: 'settings', tab: 'appearance' }); }}><Icon name="sliders" size={15} /></button>
-          <button class="ibtn side-collapse" title="收起侧栏 (Ctrl+B)" onClick={() => app.toggleSidebar()}><Icon name="sidebar" size={15} /></button>
-        </div>
+        <HeaderActions actions={[
+          { title: '打开外观设置', icon: 'sliders', onClick: () => { S.settingsTab = 'appearance'; app.openModal({ type: 'settings', tab: 'appearance' }); } },
+          { title: '收起侧栏 (Ctrl+B)', icon: 'sidebar', className: 'side-collapse', onClick: () => app.toggleSidebar() },
+        ]} />
       </div>
       <div class="vf-tree-filter">
         <span class="sr-ic"><Icon name="search" size={13} /></span>
@@ -119,10 +119,10 @@ export function IconThemePanel({ app }: { app: AppApi }) {
     <>
       <div class="vf-head">
         <span class="vf-title">图标库</span>
-        <div class="vf-head-acts">
-          <button class="ibtn" title="打开外观设置" onClick={() => { S.settingsTab = 'appearance'; app.openModal({ type: 'settings', tab: 'appearance' }); }}><Icon name="sliders" size={15} /></button>
-          <button class="ibtn side-collapse" title="收起侧栏 (Ctrl+B)" onClick={() => app.toggleSidebar()}><Icon name="sidebar" size={15} /></button>
-        </div>
+        <HeaderActions actions={[
+          { title: '打开外观设置', icon: 'sliders', onClick: () => { S.settingsTab = 'appearance'; app.openModal({ type: 'settings', tab: 'appearance' }); } },
+          { title: '收起侧栏 (Ctrl+B)', icon: 'sidebar', className: 'side-collapse', onClick: () => app.toggleSidebar() },
+        ]} />
       </div>
       <div class="vf-panel-list icon-theme-list">
         {ICON_PACK_META.map((p) => (
@@ -153,10 +153,10 @@ export function SettingsPanel({ app }: { app: AppApi }) {
     <>
       <div class="vf-head">
         <span class="vf-title">设置</span>
-        <div class="vf-head-acts">
-          <button class="ibtn" title="打开完整设置 (Ctrl+,)" onClick={() => openSettings('appearance')}><Icon name="sliders" size={15} /></button>
-          <button class="ibtn side-collapse" title="收起侧栏 (Ctrl+B)" onClick={() => app.toggleSidebar()}><Icon name="sidebar" size={15} /></button>
-        </div>
+        <HeaderActions actions={[
+          { title: '打开完整设置 (Ctrl+,)', icon: 'sliders', onClick: () => openSettings('appearance') },
+          { title: '收起侧栏 (Ctrl+B)', icon: 'sidebar', className: 'side-collapse', onClick: () => app.toggleSidebar() },
+        ]} />
       </div>
       <div class="vf-panel-list">
         <div class="rp-item rp-col"><div class="rp-main"><span class="rp-name">文件图标主题</span><span class="rp-path">来自 VS Code 热门图标包 · 亮/暗主题通吃</span></div>

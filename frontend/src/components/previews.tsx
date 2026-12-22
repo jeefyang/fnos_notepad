@@ -51,13 +51,14 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   } catch { return false; }
 }
 
-export function MarkdownPreview({ doc, initialText, scrollSync, onOutlineJumpRef, showOutline, onToggleOutline, theme, math, mermaid, editable = true, onEditText }: {
+export function MarkdownPreview({ doc, initialText, scrollSync, onOutlineJumpRef, showOutline, onToggleOutline, onClose, theme, math, mermaid, editable = true, onEditText }: {
   doc: DocModel;
   initialText: string;
   scrollSync?: ScrollSyncBus;
   onOutlineJumpRef?: (fn: (line: number) => void) => void;
   showOutline?: boolean;
   onToggleOutline?: () => void;
+  onClose?: () => void;
   theme: ThemeDefinition;
   math?: boolean;
   mermaid?: boolean;
@@ -250,6 +251,7 @@ export function MarkdownPreview({ doc, initialText, scrollSync, onOutlineJumpRef
         <span class="vd-words" title={`${stats.cjk} 中文字 · ${stats.words - stats.cjk} 英文词 · ${stats.chars} 字符`}>{wordLabel}</span>
         <div class="sp" />
         <button class={`ibtn${outlineOpen ? ' on' : ''}`} title="大纲" onClick={() => { setOutlineOpen((v) => !v); onToggleOutline?.(); }}><Icon name="list" size={15} /></button>
+        {onClose && <button class="ibtn preview-close" title="关闭预览 (Ctrl+Shift+V)" aria-label="关闭预览" onClick={onClose}><Icon name="close" size={14} /></button>}
       </div>
       <div class="md-preview-scroll" ref={bodyRef}>
         <div class="md-body" ref={mdBodyRef} dangerouslySetInnerHTML={{ __html: html }} onClick={(e) => {
@@ -337,12 +339,13 @@ interface CsvData {
 }
 
 /** Spreadsheet-like CSV/TSV viewer with optional in-place editing. */
-export function CsvPreview({ doc, text, onJumpLine, editable, onChange }: {
+export function CsvPreview({ doc, text, onJumpLine, editable, onChange, onClose }: {
   doc: DocModel;
   text: string;
   onJumpLine: (line: number) => void;
   editable?: boolean;
   onChange?: (text: string) => boolean;
+  onClose?: () => void;
 }) {
   const [data, setData] = useState<CsvData>({ rows: [], delimiter: ',', newline: '\n', trailingNewline: false, err: null, loaded: false });
   const [limit, setLimit] = useState(500);
@@ -479,6 +482,7 @@ export function CsvPreview({ doc, text, onJumpLine, editable, onChange }: {
         {data.err && <span class="csv-err" title={data.err}>解析警告：{data.err.slice(0, 80)}</span>}
         <div class="sp" />
         <span class="csv-hint">{canEdit ? '双击单元格编辑 · 点击行号跳到源码行' : '单元格点击可跳到源码行 · 在源码视图编辑'}</span>
+        {onClose && <button class="ibtn preview-close" title="关闭预览 (Ctrl+Shift+V)" aria-label="关闭预览" onClick={onClose}><Icon name="close" size={14} /></button>}
       </div>
       <div class="csv-table-wrap">
         <table class={`csv-table${canEdit ? ' is-editable' : ''}`}>

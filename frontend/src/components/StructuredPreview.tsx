@@ -208,11 +208,12 @@ function flattenVisible(nodes: StructuredNode[], expanded: Set<string>): { rows:
 }
 
 /** Collapsible JSON / YAML tree preview with click-to-source-line. */
-export function StructuredPreview({ doc, text, kind, onJumpLine }: {
+export function StructuredPreview({ doc, text, kind, onJumpLine, onClose }: {
   doc: DocModel;
   text: string;
   kind: 'json' | 'yaml';
   onJumpLine: (line: number) => void;
+  onClose?: () => void;
 }) {
   const [debounced, setDebounced] = useState(text);
   const [parsed, setParsed] = useState<StructuredParse | null>(null);
@@ -292,6 +293,7 @@ export function StructuredPreview({ doc, text, kind, onJumpLine }: {
         <div class="sp" />
         <button class="vf-btn sm" disabled={!parsed?.ok} onClick={expandAll} title="展开所有对象与数组">全部展开</button>
         <button class="vf-btn sm" disabled={!parsed?.ok} onClick={collapseAll} title="折叠所有对象与数组">全部折叠</button>
+        {onClose && <button class="ibtn preview-close" title="关闭预览 (Ctrl+Shift+V)" aria-label="关闭预览" onClick={onClose}><Icon name="close" size={14} /></button>}
       </div>
       <div class="tree-scroll" ref={treeRef}>
         {parsed && !parsed.ok && (

@@ -41,6 +41,7 @@ export function StatusBar({ app }: { app: AppApi }) {
   const tabSize = doc?.tabSize ?? S.settings.tabSize;
   const useSpaces = doc?.insertSpaces ?? true;
   const lang = doc && textDoc ? app.langForDoc(doc, (doc.text.split('\n', 1)[0] || '')) : null;
+  const isLogDoc = !!doc && !!textDoc && !doc.missing && doc.largeMode !== 'giant' && (lang?.id === 'log' || doc.name.toLowerCase().endsWith('.log'));
   const wrap = ctrl && !ctrl.destroyed ? ctrl.currentWrap() : false;
   const ti = g?.activeTab ?? 0;
   const gid = g?.id || S.activeGroup;
@@ -92,6 +93,11 @@ export function StatusBar({ app }: { app: AppApi }) {
         </>
       )}
       {doc?.largeMode === 'large' && <span class="sg badge warn" title="大文件模式：已关闭部分高亮与折叠以提升性能">大文件</span>}
+      {isLogDoc && doc?.logBarHidden && (
+        <button class="sg" title="显示日志过滤栏" onClick={() => { if (doc) { doc.logBarHidden = false; app.force(); } }}>
+          <Icon name="list" size={13} /><span>日志过滤</span>
+        </button>
+      )}
       {doc?.largeMode === 'huge' && <span class="sg badge warn" title="超大文件模式：已关闭语法高亮、折叠与诊断">超大文件</span>}
       {doc?.largeMode === 'giant' && (
         <button class="sg badge danger" title={doc.giant ? `只读分页浏览：第 ${doc.giant.firstLine}–${doc.giant.lastLine} 行（共 ${doc.giant.totalLines} 行），点击重新读取当前分页` : '只读分页浏览'} onClick={() => app.giantReload(doc)}>只读分页</button>
